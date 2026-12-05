@@ -1,0 +1,4 @@
+WindowBins,FullWindowMinutes,Replications,BinMinutes,BookWarmupMinute,ReferenceStartMinute,ReferenceEndMinute,ReferenceGizmosPerHour,ReferenceTimeWeightedWip,TolerancePercent,MinimumDurationMinutes,FirstQualifyingStartMinute,FirstQualifyingEndMinute,ThroughputDeviationAtWarmupPercent,WipDeviationAtWarmupPercent,GizmosPerHourAtWarmup,WipAtWarmup,BothWithinToleranceAtBookWarmup
+11,11,20,1,120,180,210,51.9,8.48417657150185,5,15,33,47,-1.20861797162375,-4.62657446872362,51.2727272727273,8.09164982436331,1
+31,31,20,1,120,180,210,51.9,8.48417657150185,5,15,82,96,-2.47995524892785,-2.84900279452008,50.6129032258064,8.24246214388774,1
+61,61,20,1,120,180,210,51.9,8.48417657150185,5,15,68,82,-1.54458447834738,-2.63116961591625,51.0983606557377,8.26094349539181,1

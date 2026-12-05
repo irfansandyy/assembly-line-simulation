@@ -1,0 +1,2 @@
+PASS live sim3d.World, procedural station and Gizmo assets, pause, 1x speed and view control.
+PASS sim3d.World replay, actor movement, and seek to a verified Simulink state.

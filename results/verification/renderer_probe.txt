@@ -1,0 +1,10 @@
+       Name: 'Simulink 3D Animation'
+    Version: '26.1'
+    Release: '(R2026a)'
+       Date: '20-Nov-2025'
+
+C:\Program Files\MATLAB\R2026a\toolbox\shared\sim3d\sim3d\+sim3d\World.p
+3D license 1
+Before run
+After run 1.10
+After wait 1.10

@@ -1,0 +1,7 @@
+PASS six-station route and first completion at 316 s.
+PASS break handling and first completion at 2090 s.
+PASS shared operator, blocking, starvation and batch resupply A through F.
+PASS full trace and final-snapshot equivalence.
+PASS repair resumes the active phase on the same Gizmo.
+PASS live and replay agree with Simulink, including restart and reverse seek.
+PASS all baseline event times and 76 historical output columns are identical.
