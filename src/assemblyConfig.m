@@ -14,6 +14,7 @@ cfg.replication = replication;
 cfg.capacity = [4 2 2 2 1 2];
 cfg.capacity(2:6) = cfg.capacity(2:6) + double(bitget(uint8(policy-1), 1:5));
 cfg.operatorCount = 1 + double(bitget(uint8(policy-1), 6));
+cfg.dispatchPolicy = "fifo";
 cfg.processMean = [40 38 38 35 35 40];
 cfg.processSpread = [2 2 2 0 0 2];
 cfg.loadTime = 10;

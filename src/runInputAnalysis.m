@@ -1,13 +1,15 @@
-function analysis = runInputAnalysis(sampleCount, sampleSeed)
+function analysis = runInputAnalysis(sampleCount, sampleSeed, options)
 %RUNINPUTANALYSIS Export source parameters and illustrative input samples.
 arguments
     sampleCount (1,1) double {mustBeInteger,mustBeGreaterThan(sampleCount,1)} = 1000
     sampleSeed (1,1) double {mustBeInteger,mustBeInRange(sampleSeed,0,4294967295)} = 13520
+    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'results','analysis','input')
+    options.ImageFolder (1,1) string = fullfile(assemblyProjectRoot(),'img','input')
+    options.Resolution (1,1) double {mustBeInteger,mustBePositive} = 240
 end
 
-projectDir = fileparts(fileparts(mfilename('fullpath')));
-dataDir = fullfile(projectDir,'results','analysis','input');
-imageDir = fullfile(projectDir,'img','input');
+dataDir = options.DataFolder;
+imageDir = options.ImageFolder;
 if ~isfolder(dataDir)
     mkdir(dataDir);
 end
@@ -36,7 +38,7 @@ imageNames = ["processingTimes.png","failureTimes.png","repairTimes.png"];
 for family = 1:numel(chartTitles)
     take = diagnostics.Input == inputNames(family);
     plotDistributions(diagnostics(take,:),samples,chartTitles(family),axisTitles(family), ...
-        sampleCount,fullfile(imageDir,imageNames(family)));
+        sampleCount,fullfile(imageDir,imageNames(family)),options.Resolution);
 end
 
 notes = [
@@ -146,7 +148,7 @@ samples = table(repelem(diagnostics.Station,sampleCount),repelem(diagnostics.Inp
     'VariableNames',{'Station','Input','Distribution','Unit','SampleIndex','Value'});
 end
 
-function plotDistributions(rows,samples,chartTitle,axisTitle,sampleCount,outputPath)
+function plotDistributions(rows,samples,chartTitle,axisTitle,sampleCount,outputPath,resolution)
 figureHandle = figure('Visible','off','Color','w','Position',[80 80 1180 700]);
 figureCleanup = onCleanup(@() close(figureHandle));
 theme(figureHandle,'light');
@@ -203,5 +205,5 @@ end
 key = legend(ax,[h,f],{'Synthetic samples','Theoretical density'}, ...
     'Orientation','horizontal','FontSize',12,'Box','off','TextColor',ink);
 key.Layout.Tile = 'south';
-exportgraphics(figureHandle,outputPath,'Resolution',240,'BackgroundColor','white','Padding',60);
+exportgraphics(figureHandle,outputPath,'Resolution',resolution,'BackgroundColor','white','Padding',60);
 end

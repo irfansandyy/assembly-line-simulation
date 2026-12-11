@@ -1,5 +1,11 @@
-function [curves,sensitivity] = analyzeWelchWarmup(dataFile,imageFile)
+function [curves,sensitivity] = analyzeWelchWarmup(dataFile,imageFile,resolution,scenarioLabel)
 % Compare smoothed ensemble means across independent diagnostic runs.
+arguments
+    dataFile (1,1) string
+    imageFile (1,1) string
+    resolution (1,1) double {mustBeInteger,mustBePositive} = 170
+    scenarioLabel (1,1) string = "baseline"
+end
 data = load(dataFile,'timeSeconds','completedCounts','meanWip','intervalSeconds', ...
     'referenceWarmupSeconds','breakStartSeconds','breakEndSeconds');
 timeMinutes = data.timeSeconds(:) / 60;
@@ -83,7 +89,7 @@ sensitivity = [sensitivity,array2table(statistics,'VariableNames', ...
     'GizmosPerHourAtWarmup','WipAtWarmup','BothWithinToleranceAtBookWarmup'})];
 
 plotWelch(timeMinutes,[throughput wip],{smoothedThroughput,smoothedWip}, ...
-    windowBins,reference,warmupMinutes,[breakStart breakEnd],replicationCount,imageFile);
+    windowBins,reference,warmupMinutes,[breakStart breakEnd],replicationCount,imageFile,resolution,scenarioLabel);
 end
 
 function smoothed = centeredMeans(values,halfWindowBins)
@@ -100,12 +106,12 @@ for windowIndex = 1:numel(halfWindowBins)
 end
 end
 
-function plotWelch(minutes,raw,smoothed,windowBins,reference,warmup,breakTimes,runs,path)
+function plotWelch(minutes,raw,smoothed,windowBins,reference,warmup,breakTimes,runs,path,resolution,scenarioLabel)
 fig = figure('Visible','off','Position',[100 100 1180 660],'Color','white');
 cleanup = onCleanup(@() delete(fig));
 theme(fig,'light');
 layout = tiledlayout(fig,2,1,'TileSpacing','compact','Padding','compact');
-title(layout,sprintf('Welch warmup diagnostic across %d independent baseline runs',runs));
+title(layout,sprintf('Welch warmup diagnostic across %d independent %s runs',runs,scenarioLabel));
 colors = ["#446995","#176C77","#9F5127"];
 metricTitle = ["Completed output","Work in process"];
 units = ["Gizmos per hour","Gizmos in the line"];
@@ -142,5 +148,5 @@ for index = 1:2
             'Location','southoutside','NumColumns',4);
     end
 end
-exportgraphics(fig,path,'Resolution',170,'Padding',12);
+exportgraphics(fig,path,'Resolution',resolution,'Padding',12);
 end

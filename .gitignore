@@ -1,4 +1,15 @@
 AGENTS.md
-outputs
-scripts
-docs/ARCHITECTURE.md
+# Cache dan autosave MATLAB/Simulink
+slprj/
+*.slxc
+*.asv
+*.slx.autosave
+
+# Simpan PNG audit yang ditautkan di handoff
+/outputs/*
+!/outputs/gizmo_audit/
+/outputs/gizmo_audit/*
+!/outputs/gizmo_audit/*.png
+
+# Replay tambahan yang bisa dibuat ulang
+/results/gizmo_audit/confirm_fifo_first_trace.mat

@@ -20,8 +20,8 @@ runTab = uitab(tabs,'Title','Run settings');
 stationTab = uitab(tabs,'Title','Stations');
 partTab = uitab(tabs,'Title','Components');
 
-settings = uigridlayout(runTab,[9 4],'Padding',[18 14 18 14], ...
-    'ColumnWidth',{185,'1x',191,'1x'},'RowHeight',{32,28,28,28,28,28,28,31,'1x'}, ...
+settings = uigridlayout(runTab,[10 4],'Padding',[18 14 18 14], ...
+    'ColumnWidth',{185,'1x',191,'1x'},'RowHeight',{32,28,28,28,28,28,28,28,31,'1x'}, ...
     'ColumnSpacing',13,'RowSpacing',8);
 addLabel(settings,1,1,'Book preset');
 presetItems = ["1  Baseline",compose("%d",2:64)];
@@ -51,8 +51,12 @@ breakEnabled = uicheckbox(settings,'Text','Schedule a simultaneous break', ...
     'ValueChangedFcn',@refreshBreak,'Tag','BreakEnabled');
 place(breakEnabled,7,[1 2]);
 fields.outputInterval = numericField(settings,7,3,'Output interval (s)','OutputInterval');
-addLabel(settings,8,[3 4],'An interval of 0 records each event.');
-duration = addLabel(settings,8,[1 2],'');
+addLabel(settings,8,1,'S4/S5 dispatch');
+dispatch = uidropdown(settings,'Items',{'FIFO','Repair, unload, then load'}, ...
+    'ItemsData',{'fifo','repair-unload-load'},'Tag','DispatchPolicy');
+place(dispatch,8,2);
+addLabel(settings,9,[3 4],'An interval of 0 records each event.');
+duration = addLabel(settings,9,[1 2],'');
 duration.FontWeight = 'bold';
 duration.Tag = 'TotalDuration';
 
@@ -112,6 +116,7 @@ window.Visible = 'on';
         draft = value;
         preset.Value = value.policy;
         operators.Value = value.operatorCount;
+        dispatch.Value = char(value.dispatchPolicy);
         fields.seed.Value = value.seed;
         fields.replication.Value = value.replication;
         fields.warmup.Value = value.warmup/3600;
@@ -177,6 +182,7 @@ window.Visible = 'on';
             value.seed = fields.seed.Value;
             value.replication = fields.replication.Value;
             value.operatorCount = operators.Value;
+            value.dispatchPolicy = dispatch.Value;
             value.loadTime = fields.loadTime.Value;
             value.unloadTime = fields.unloadTime.Value;
             value.shiftTime = fields.shiftTime.Value*3600;

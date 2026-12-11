@@ -75,6 +75,7 @@ end
 
 config.manualFailurePhases = checkedPhases(config,'manualFailurePhases',[1 2 3 5],'manual');
 config.autoFailurePhases = checkedPhases(config,'autoFailurePhases',[1 2 3],'automatic');
+config.dispatchPolicy = assemblyDispatchPolicy(config);
 
 if config.breakLength == 0 || isinf(config.breakOffset)
     config.breakLength = 0;

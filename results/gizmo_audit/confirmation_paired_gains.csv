@@ -1,0 +1,3 @@
+Scenario,ComparedWith,Pairs,MatchedReplications,GainGizmosPerShift,Lower95,Upper95,HalfWidth
+confirm_audited_fifo,confirm_audited_fifo,10,101 102 103 104 105 106 107 108 109 110,0,0,0,0
+confirm_improved,confirm_audited_fifo,10,101 102 103 104 105 106 107 108 109 110,11.2466666666668,10.5610546722382,11.9322786610954,0.685611994428573

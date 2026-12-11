@@ -1,11 +1,15 @@
-function data = runWarmupDiagnostics(replicationCount)
+function data = runWarmupDiagnostics(replicationCount,config,destination)
 %RUNWARMUPDIAGNOSTICS Save independent equal-width observations for Welch plots.
 arguments
     replicationCount (1,1) double {mustBeInteger,mustBePositive} = 20
+    config (1,1) struct = assemblyConfig(1,470019)
+    destination (1,1) string = fullfile(assemblyProjectRoot(),'results','diagnostics','warmup_diagnostics.mat')
 end
-config = assemblyConfig(1,470019);
+referenceWarmupSeconds = config.warmup;
 config.warmup = 0;
-config.stopTime = config.shiftTime;
+config.measurement = config.shiftTime;
+config.outputInterval = 0;
+config = validateAssemblyConfig(config);
 intervalSeconds = 60;
 timeSeconds = (intervalSeconds:intervalSeconds:config.stopTime).';
 completedCounts = zeros(numel(timeSeconds), replicationCount);
@@ -18,16 +22,15 @@ for replication = 1:replicationCount
 end
 breakStartSeconds = config.breakOffset;
 breakEndSeconds = breakStartSeconds + config.breakLength;
-referenceWarmupSeconds = assemblyConfig().warmup;
 data = struct('timeSeconds',timeSeconds,'completedCounts',completedCounts, ...
     'meanWip',meanWip,'intervalSeconds',intervalSeconds, ...
     'breakStartSeconds',breakStartSeconds,'breakEndSeconds',breakEndSeconds, ...
     'referenceWarmupSeconds',referenceWarmupSeconds,'seed',config.seed);
-folder = fullfile(assemblyProjectRoot(),'results','diagnostics');
-if ~isfolder(folder)
+folder = fileparts(destination);
+if strlength(folder) > 0 && ~isfolder(folder)
     mkdir(folder);
 end
-save(fullfile(folder,'warmup_diagnostics.mat'),'-struct','data');
+save(destination,'-struct','data');
 fprintf('Saved %d one-shift Simulink replications for warmup diagnostics.\n',replicationCount);
 end
 

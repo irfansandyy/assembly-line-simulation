@@ -1,0 +1,3 @@
+Scenario,ComparedWith,Pairs,MatchedReplications,GainGizmosPerShift,Lower95,Upper95,HalfWidth
+sensitivity_auto_ttf,pre_edit_01,5,1 2 3 4 5,-5.1466666666666,-6.11449222606907,-4.17884110726414,0.967825559402464
+sensitivity_auto_ttf_04,pre_edit_04,5,1 2 3 4 5,-5.88,-7.31661472560722,-4.44338527439278,1.43661472560722

@@ -1,0 +1,2 @@
+Scenario,ComparedWith,Pairs,MatchedReplications,GainGizmosPerShift,Lower95,Upper95,HalfWidth
+audited_buffer_s2_6,audited_buffer_s2_5,10,1 2 3 4 5 6 7 8 9 10,1.4200000000001,1.2078503986149,1.63214960138529,0.212149601385195

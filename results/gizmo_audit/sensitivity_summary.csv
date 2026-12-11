@@ -1,0 +1,6 @@
+Scenario,Replications,Preset,Seed,AutoOperators,S1_Capacity,S2_Capacity,S3_Capacity,S4_Capacity,S5_Capacity,S6_Capacity,DispatchPolicy,MeanGizmosPerShift,Lower95,Upper95,HalfWidth,MeanWipGizmos,WipLower95,WipUpper95,WipHalfWidth,ReplicationsWithWip,LowerBoundMeets390
+sensitivity_auto_ttf,5,1,13519,1,4,2,2,2,1,2,fifo,382.013333333334,380.687082211387,383.33958445528,1.32625112194654,NaN,NaN,NaN,NaN,0,0
+sensitivity_auto_ttf_04,5,4,13519,1,4,3,3,2,1,2,fifo,390.493333333333,388.738721559424,392.247945107243,1.75461177390969,NaN,NaN,NaN,NaN,0,0
+sensitivity_break_center,3,1,13519,1,4,2,2,2,1,2,fifo,386.777777777778,383.522669050432,390.032886505124,3.25510872734573,NaN,NaN,NaN,NaN,0,0
+sensitivity_start_parts,3,1,13519,1,4,2,2,2,1,2,fifo,387,383.553896181343,390.446103818657,3.44610381865745,NaN,NaN,NaN,NaN,0,0
+sensitivity_start_wip,3,1,13519,1,4,2,2,2,1,2,fifo,387.022222222222,382.978056426117,391.066388018327,4.04416579610484,NaN,NaN,NaN,NaN,0,0

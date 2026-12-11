@@ -24,6 +24,7 @@ end
 
 function state = initialize(cfg)
 state.cfg = cfg;
+state.priorityDispatch = assemblyDispatchPolicy(cfg) == "repair-unload-load";
 state.now = 0;
 state.onBreak = cfg.breakOffset == 0 && cfg.breakLength > 0;
 state.breakAt = cfg.breakOffset;
@@ -203,11 +204,19 @@ while changed
 
     free = state.cfg.operatorCount - nnz(state.autoOwns);
     while ~state.onBreak && free > 0
-        % A tie between shared-operator requests goes to station 4.
-        [request,station] = min(state.requestAt);
+        requestTime = state.requestAt(4:5);
+        if state.priorityDispatch && all(isfinite(requestTime))
+            % A lower rank denotes a repair, an unload, then a load.
+            rank = 3 - (state.phase(4:5) == 3);
+            rank(isfinite(state.repairLeft(4:5))) = 1;
+            requestTime(rank > min(rank)) = Inf;
+        end
+        % Within an eligible class, take the oldest request and break ties by station.
+        [request,automaticIndex] = min(requestTime);
         if isinf(request)
             break
         end
+        station = automaticIndex + 3;
         state.autoOwns(station) = true;
         state.requestAt(station) = Inf;
         if state.phase(station) == 0 && ~isfinite(state.repairLeft(station))

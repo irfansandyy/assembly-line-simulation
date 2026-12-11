@@ -1,0 +1,2 @@
+Scenario,Replications,Preset,Seed,AutoOperators,S1_Capacity,S2_Capacity,S3_Capacity,S4_Capacity,S5_Capacity,S6_Capacity,DispatchPolicy,MeanGizmosPerShift,Lower95,Upper95,HalfWidth,MeanWipGizmos,WipLower95,WipUpper95,WipHalfWidth,ReplicationsWithWip,LowerBoundMeets390
+audited_priority_01,10,1,13519,1,4,2,2,2,1,2,repair-unload-load,382.006666666667,380.375642075306,383.637691258028,1.63102459136083,NaN,NaN,NaN,NaN,0,0
