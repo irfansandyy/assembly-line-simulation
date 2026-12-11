@@ -27,7 +27,7 @@ classdef AssemblyPlayback < handle
                 times = configOrTrace.time(:);
                 frames = configOrTrace.signals.values;
                 assert(size(frames,1) == numel(times) && ~isempty(times) && ...
-                    ismember(size(frames,2),[76 100]) && all(isfinite(times)) && ...
+                    validSnapshotWidth(size(frames,2)) && all(isfinite(times)) && ...
                     all(diff(times) > 0) && all(frames(:,8:13) >= 1 & frames(:,8:13) <= 9,'all'), ...
                     'Assembly:InvalidReplay','An assembly event trace with ordered times is required.');
                 obj.Times = times;
@@ -89,4 +89,8 @@ classdef AssemblyPlayback < handle
             obj.NextTime = nextEvent;
         end
     end
+end
+
+function valid = validSnapshotWidth(width)
+valid = width == 76 || (width >= 100 && mod(width-76,6) == 0);
 end

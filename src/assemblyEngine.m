@@ -25,8 +25,13 @@ end
 function state = initialize(cfg)
 state.cfg = cfg;
 state.now = 0;
-state.onBreak = false;
+state.onBreak = cfg.breakOffset == 0 && cfg.breakLength > 0;
 state.breakAt = cfg.breakOffset;
+if cfg.breakLength == 0
+    state.breakAt = Inf;
+elseif state.onBreak
+    state.breakAt = cfg.breakLength;
+end
 state.streams = RandStream.create('mrg32k3a', 'NumStreams',18, ...
     'Seed',cfg.seed, 'CellOutput',true);
 for k = 1:18
@@ -49,7 +54,7 @@ end
 state.failurePhase = false(6,6);
 state.failurePhase([1 2 3 6],cfg.manualFailurePhases+1) = true;
 state.failurePhase(4:5,cfg.autoFailurePhases+1) = true;
-state.racks = zeros(6,max(cfg.capacity));
+state.racks = zeros(6,max([4 cfg.capacity]));
 state.count = [cfg.capacity(1), cfg.initialBuffer];
 state.entered = sum(cfg.initialBuffer);
 nextId = 1;
@@ -65,7 +70,7 @@ state.observedFinished = 0;
 state.observedTime = zeros(6,6);
 state.failureCount = zeros(1,6);
 state.resupplyCount = zeros(1,6);
-for station = 1:5
+for station = 1:6
     state.failLeft(station) = timeToFailure(state,station);
 end
 state = settle(state);

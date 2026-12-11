@@ -2,7 +2,7 @@ function scene = createAssemblyScene(world, capacity, automaticOperators)
 %CREATEASSEMBLYSCENE Build the assembly line from native sim3d actors.
 arguments
     world (1,1) sim3d.World
-    capacity (1,6) double {mustBeInteger,mustBePositive,mustBeLessThanOrEqual(capacity,4)}
+    capacity (1,6) double {mustBeInteger,mustBePositive}
     automaticOperators (1,1) double {mustBeMember(automaticOperators,[1 2])}
 end
 
@@ -237,10 +237,18 @@ setView(world,scene.overview);
         slots = zeros(count,3);
         rackOffsets = [0.29 0.30; -0.29 0.30; 0.29 -0.30; -0.29 -0.30];
         for slot = 1:count
-            xy = [x workY]+rackOffsets(slot,:);
-            box([xy 0.802],[0.48 0.47 0.056],zinc);
-            box([xy+[0 0.21] 0.833],[0.45 0.04 0.020],teal);
-            slots(slot,:) = [xy 0.837];
+            level = floor((slot-1)/size(rackOffsets,1));
+            xy = [x workY]+rackOffsets(mod(slot-1,size(rackOffsets,1))+1,:);
+            lift = 0.31*level;
+            box([xy 0.802+lift],[0.48 0.47 0.056],zinc);
+            box([xy+[0 0.21] 0.833+lift],[0.45 0.04 0.020],teal);
+            slots(slot,:) = [xy 0.837+lift];
+        end
+        if count > 4
+            height = 0.31*floor((count-1)/4);
+            for side = [-0.58 0.58]
+                box([x+side workY+0.58 0.83+height/2],[0.07 0.07 height+0.08],steel);
+            end
         end
         box([x 1.15 0.073],[1.22 0.59 0.03],ink);
         label("R"+s,x,1.15,0.094,0.047,white);

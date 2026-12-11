@@ -6,10 +6,10 @@ stopTime = 0;
 outputInterval = 0;
 lastTime = -inf;
 nextHit = 0;
-metrics = zeros(100, 1);
-
 block.NumDialogPrms = 1;
 block.DialogPrmsTunable = {'Nontunable'};
+config = block.DialogPrm(1).Data;
+metrics = zeros(76 + 6*max([4 config.capacity]),1);
 block.NumInputPorts = 0;
 block.NumOutputPorts = 1;
 block.OutputPort(1).Dimensions = numel(metrics);

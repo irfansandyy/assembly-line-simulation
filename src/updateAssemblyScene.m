@@ -106,9 +106,11 @@ for s = 1:6
     count = snapshot(s+1);
     positions = [positions; scene.rackPositions{s}(1:count,:)]; %#ok<AGROW>
     slots = (1:count).';
-    rackIds = -(4*s+slots);
+    slotWidth = max(scene.capacity);
+    rackIds = -(slotWidth*s+slots);
     if numel(snapshot) >= 100 && s > 1
-        rackIds = reshape(snapshot(76+4*(s-1)+slots),[],1);
+        slotWidth = (numel(snapshot)-76)/6;
+        rackIds = reshape(snapshot(76+slotWidth*(s-1)+slots),[],1);
     end
     ids = [ids; rackIds]; %#ok<AGROW>
     station = [station; zeros(count,1)]; %#ok<AGROW>

@@ -1,11 +1,12 @@
 function [world, panel, playback] = showAssembly3D(source, options)
 %SHOWASSEMBLY3D Start a procedural sim3d.World with live or recorded events.
-% source is "live", a Simulink output, an event trace, or a MAT trace path.
+% source is "live", a configuration, a Simulink output, a trace, or a MAT path.
 arguments
     source = "live"
     options.Configuration (1,1) double {mustBeInteger,mustBeInRange(options.Configuration,1,64)} = 1
     options.Duration (1,1) double {mustBePositive,mustBeFinite} = 900
     options.Speed (1,1) double {mustBeNonnegative,mustBeFinite} = 0
+    options.LivePlots (1,1) logical = true
 end
 
 if isempty(which('sim3d.World'))
@@ -15,6 +16,8 @@ if (isstring(source) || ischar(source)) && strcmpi(source,'live')
     config = assemblyConfig(options.Configuration);
     config.stopTime = options.Duration;
     playback = AssemblyPlayback(config);
+elseif isstruct(source) && isfield(source,'stopTime')
+    playback = AssemblyPlayback(source);
 else
     playback = AssemblyPlayback(readTrace(source));
 end
@@ -31,6 +34,8 @@ progressText = [];
 stationText = [];
 playButton = [];
 seekControl = [];
+plotWindow = [];
+scrubbing = false;
 world = sim3d.World(Name='Gizmo Assembly Line',Output=@drawFrame,Release=@releaseViewer);
 scene = createAssemblyScene(world,playback.Snapshot(14:19),playback.Snapshot(20));
 world.EnablePacing = true;
@@ -38,9 +43,14 @@ world.PacingRate = 1;
 panel = makeControls();
 updatePanel();
 try
+    plotWindow = AssemblyLivePlots(options.LivePlots);
+    plotWindow.update(playback.Time,playback.Snapshot);
     run(world,0.05,Inf);
 catch failure
     delete(panel);
+    if ~isempty(plotWindow)
+        delete(plotWindow);
+    end
     delete(world);
     rethrow(failure)
 end
@@ -59,50 +69,50 @@ end
         end
         if playback.Time >= playback.EndTime
             playing = false;
-            playButton.String = 'Play';
+            playButton.Text = 'Play';
         end
         updateAssemblyScene(scene,playback.Snapshot,playback.Time, ...
             playback.NextSnapshot,playback.NextTime,playback.EventTime);
+        if ~scrubbing && ~isempty(plotWindow)
+            plotWindow.update(playback.Time,playback.Snapshot);
+        end
         updatePanel();
     end
 
     function fig = makeControls()
-        fig = figure('Name','Assembly playback controls','NumberTitle','off', ...
-            'MenuBar','none','ToolBar','none','Color',[.95 .97 .99], ...
-            'Position',[100 100 492 350],'Resize','off','CloseRequestFcn',@closeViewer);
+        fig = uifigure('Name','Assembly playback controls','Color',[.95 .97 .99], ...
+            'Position',[60 110 515 365],'Resize','off','CloseRequestFcn',@closeViewer);
         theme(fig,'light');
-        uicontrol(fig,'Style','text','Position',[22 307 448 28], ...
-            'String','Gizmo Assembly Line','FontSize',17,'FontWeight','bold', ...
-            'HorizontalAlignment','left','BackgroundColor',fig.Color);
-        progressText = uicontrol(fig,'Style','text','Position',[24 270 446 22], ...
-            'FontSize',11,'HorizontalAlignment','left','BackgroundColor',fig.Color);
-        stationText = uicontrol(fig,'Style','listbox','Position',[24 136 444 125], ...
-            'FontName','Consolas','FontSize',10,'Max',1,'Min',0,'Value',1);
-        playButton = uicontrol(fig,'Style','pushbutton','Position',[24 86 82 30], ...
-            'String','Pause','Callback',@togglePlay);
-        uicontrol(fig,'Style','pushbutton','Position',[111 86 73 30], ...
-            'String','Restart','Callback',@restart);
-        uicontrol(fig,'Style','edit','Position',[194 86 63 30], ...
-            'String',num2str(speed),'TooltipString','Simulated seconds per wall-clock second', ...
-            'Callback',@changeSpeed);
-        uicontrol(fig,'Style','text','Position',[263 88 205 23], ...
-            'String','x speed   (1 = real time)','HorizontalAlignment','left', ...
-            'BackgroundColor',fig.Color);
-        uicontrol(fig,'Style','pushbutton','Position',[24 48 134 28], ...
-            'String','Line overview','Callback',@(~,~) setView(world,scene.overview));
-        uicontrol(fig,'Style','pushbutton','Position',[163 48 134 28], ...
-            'String','S4 and S5 detail','Callback',@(~,~) setView(world,scene.closeView));
+        uilabel(fig,'Position',[22 314 470 29],'Text','Gizmo Assembly Line', ...
+            'FontSize',21,'FontWeight','bold');
+        progressText = uilabel(fig,'Position',[24 281 465 23],'FontSize',13);
+        stationText = uilistbox(fig,'Position',[24 141 464 128], ...
+            'FontName','Consolas','FontSize',12,'Items',{},'Value',{});
+        playButton = uibutton(fig,'Position',[24 96 82 30],'Text','Pause', ...
+            'Tag','AssemblyPlay','ButtonPushedFcn',@togglePlay);
+        uibutton(fig,'Position',[112 96 80 30],'Text','Restart', ...
+            'ButtonPushedFcn',@restart);
+        uieditfield(fig,'numeric','Position',[204 96 70 30],'Value',speed, ...
+            'Tag','AssemblySpeed','Limits',[0 Inf],'LowerLimitInclusive','off', ...
+            'Tooltip','Simulated seconds per wall-clock second','ValueChangedFcn',@changeSpeed);
+        uilabel(fig,'Position',[286 99 202 23],'Text','x speed (1 = real time)');
+        uibutton(fig,'Position',[24 54 134 28],'Text','Line overview', ...
+            'ButtonPushedFcn',@(~,~) setView(world,scene.overview));
+        uibutton(fig,'Position',[165 54 134 28],'Text','S4 and S5 detail', ...
+            'Tag','AssemblyDetail','ButtonPushedFcn',@(~,~) setView(world,scene.closeView));
+        uibutton(fig,'Position',[306 54 182 28],'Text','Show live plots', ...
+            'Tag','AssemblyShowPlots','ButtonPushedFcn',@openPlots);
         if playback.Mode == "replay" && playback.EndTime > playback.StartTime
-            seekControl = uicontrol(fig,'Style','slider','Position',[24 18 444 16], ...
-                'Min',playback.StartTime,'Max',playback.EndTime,'Value',playback.StartTime, ...
-                'SliderStep',[0.005 0.05],'Callback',@seekReplay);
-        else
-            seekControl = [];
+            seekControl = uislider(fig,'Position',[28 30 455 3], ...
+                'Limits',[playback.StartTime playback.EndTime],'Value',playback.StartTime, ...
+                'MajorTicks',[],'MinorTicks',[],'Tag','AssemblyReplaySeek', ...
+                'Tooltip','Drag to seek and pause replay', ...
+                'ValueChangingFcn',@scrubReplay,'ValueChangedFcn',@commitReplay);
         end
     end
 
     function updatePanel()
-        progressText.String = sprintf('%s   |   %s / %s   |   %d completed', ...
+        progressText.Text = sprintf('%s   |   %s / %s   |   %d completed', ...
             upper(playback.Mode), formatTime(playback.Time), ...
             formatTime(playback.EndTime),playback.Snapshot(1));
         statusNames = {'Processing','Blocked','Starved','Repairing','Waiting for operator', ...
@@ -113,10 +123,10 @@ end
                 statusNames{playback.Snapshot(7+station)}, ...
                 playback.Snapshot(1+station),playback.Snapshot(13+station));
         end
-        if ~isequal(stationText.String,rows)
-            stationText.String = rows;
+        if ~isequal(stationText.Items,rows.')
+            stationText.Items = rows.';
         end
-        if ~isempty(seekControl)
+        if ~scrubbing && ~isempty(seekControl)
             seekControl.Value = playback.Time;
         end
     end
@@ -124,36 +134,59 @@ end
     function togglePlay(~,~)
         if playing
             playing = false;
-            playButton.String = 'Play';
+            playButton.Text = 'Play';
         else
             if playback.Time >= playback.EndTime
                 playback.reset();
+                resetPlots();
             end
             playing = true;
-            playButton.String = 'Pause';
+            playButton.Text = 'Pause';
         end
         clock = tic;
     end
 
     function restart(~,~)
         playback.reset();
+        resetPlots();
         clock = tic;
         updatePanel();
     end
 
     function changeSpeed(control,~)
-        candidate = str2double(control.String);
-        if isfinite(candidate) && candidate > 0
-            speed = candidate;
-        end
-        control.String = num2str(speed);
+        speed = control.Value;
         clock = tic;
     end
 
-    function seekReplay(control,~)
-        playback.seek(control.Value);
+    function scrubReplay(~,event)
+        scrubbing = true;
+        holdReplay(event.Value);
+    end
+
+    function commitReplay(~,event)
+        holdReplay(event.Value);
+        scrubbing = false;
+        resetPlots();
+        updatePanel();
+    end
+
+    function holdReplay(time)
+        playing = false;
+        playButton.Text = 'Play';
+        playback.seek(time);
         clock = tic;
         updatePanel();
+    end
+
+    function openPlots(~,~)
+        plotWindow.show();
+    end
+
+    function resetPlots()
+        if ~isempty(plotWindow)
+            plotWindow.reset();
+            plotWindow.update(playback.Time,playback.Snapshot);
+        end
     end
 
     function closeViewer(~,~)
