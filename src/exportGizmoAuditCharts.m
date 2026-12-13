@@ -1,12 +1,14 @@
-function comparison = exportGizmoAuditCharts(baselineLabel, improvedLabel)
+function comparison = exportGizmoAuditCharts(baselineLabel, improvedLabel,options)
 %EXPORTGIZMOAUDITCHARTS Export the audited comparison and 150 dpi figures.
 arguments
     baselineLabel (1,1) string
     improvedLabel (1,1) string
+    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','audit')
+    options.ImageFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','audit_figures')
 end
 root = assemblyProjectRoot();
-dataFolder = fullfile(root,'results','gizmo_audit');
-imageFolder = fullfile(root,'outputs','gizmo_audit');
+dataFolder = options.DataFolder;
+imageFolder = options.ImageFolder;
 if ~isfolder(imageFolder), mkdir(imageFolder); end
 
 summary = readtable(fullfile(dataFolder,'confirmation_summary.csv'),Delimiter=",",TextType="string");
@@ -20,10 +22,10 @@ summary = [baseline; improved];
 finalGain = gain(gain.Scenario == improvedLabel & gain.ComparedWith == baselineLabel,:);
 assert(height(finalGain) == 1,'The confirmed comparison requires paired gains.');
 
-historical = readtable(fullfile(dataFolder,'pre_edit_summary.csv'),Delimiter=",",TextType="string");
+historical = readtable(fullfile(root,'results','gizmo_audit','pre_edit_summary.csv'),Delimiter=",",TextType="string");
 historical = historical(historical.Scenario == "pre_edit_01",:);
 resources = [historical; summary];
-source = ["Banks, baseline"; "Simulink, sebelum audit"; "Simulink, baseline audit"; "Simulink, perbaikan"];
+source = ["Banks, baseline"; "Simulink, arsip historis"; "SimEvents, baseline audit"; "SimEvents, perbaikan"];
 book = [365.7 364.5 366.8 1.14];
 throughput = [book; resources{:,["MeanGizmosPerShift","Lower95","Upper95","HalfWidth"]}];
 paired = [NaN(3,4); finalGain{:,["GainGizmosPerShift","Lower95","Upper95","HalfWidth"]}];
@@ -68,8 +70,7 @@ ylim(ax,[min(values(:,2))-4,max(390,max(values(:,3)))+4]);
 xticks(ax,1:numel(labels));
 xticklabels(ax,labels);
 ylabel(ax,'Gizmo selesai per shift 8 jam');
-title(ax,'Throughput publikasi dan hasil Simulink');
-subtitle(ax,'Titik menunjukkan rata-rata dan garis menunjukkan interval kepercayaan 95%.');
+title(ax,'Produksi rata-rata per shift dan interval kepercayaan 95%');
 styleAxes(ax);
 exportgraphics(fig,fullfile(folder,'throughput_tiga_arah.png'),'Resolution',150,'Padding',25);
 end
@@ -105,8 +106,7 @@ xticks(ax,1:numel(stations));
 xticklabels(ax,names);
 ylim(ax,[0 max(15,ceil(max(ylim(ax))))]);
 ylabel(ax,'Persen waktu observasi');
-title(ax,'Waktu tertahan, kekurangan Gizmo, dan tunggu operator');
-subtitle(ax,'S2 membandingkan waktu perbaikan aktif dengan kategori Down pada Tabel 6.');
+title(ax,'Waktu terhalang, kekurangan Gizmo, perbaikan, dan tunggu operator');
 legend(ax,keys,["Banks, rentang Tabel 6","Baseline audit","Perbaikan"], ...
     'Location','southoutside','Orientation','horizontal');
 styleAxes(ax);
@@ -145,8 +145,7 @@ yticklabels(ax,flip(names));
 ylim(ax,[.4 count+.6]);
 xlim(ax,[min(0,min(gains.Lower95))-.6,max(0,max(gains.Upper95))+4.3]);
 xlabel(ax,'Kenaikan Gizmo selesai per shift 8 jam');
-title(ax,'Selisih berpasangan antarskenario Simulink');
-subtitle(ax,'IK 95% dihitung dari selisih pada seed dan ID replikasi yang sama.');
+title(ax,'Selisih produksi berpasangan dan interval kepercayaan 95%');
 styleAxes(ax);
 exportgraphics(fig,fullfile(folder,'kenaikan_berpasangan.png'),'Resolution',150,'Padding',25);
 end
@@ -157,7 +156,8 @@ theme(fig,'light');
 end
 
 function styleAxes(ax)
-ax.FontName = 'Arial';
+ax.FontName = 'Times New Roman';
+set(findall(ax,'Type','text'),'FontName','Times New Roman');
 ax.FontSize = 11;
 ax.Box = 'off';
 ax.GridAlpha = 0.15;

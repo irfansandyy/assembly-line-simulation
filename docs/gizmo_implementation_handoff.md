@@ -1,5 +1,7 @@
 # Serah terima implementasi lini Gizmo
 
+Dokumen ini merekam keputusan dan perintah dari audit sebelum migrasi. Gunakan panduan proyek dan bukti migrasi untuk menjalankan analisis baru. [Panduan](user_guide.md) · [Verifikasi SimEvents](../outputs/simevents_migration/README.md).
+
 ## Putusan dan keputusan
 
 Aliran enam stasiun dan input Tabel 2–5 Banks terverifikasi di Simulink. Baseline historis direproduksi persis pada 106.257 snapshot dengan 100 kolom. Hasil utama dalam skema historis adalah **387,03** dibanding **365,70 Gizmo per shift** dalam publikasi. Selisih **+21,33 Gizmo per shift** serta perbedaan tunggu S4 dan blokir S3 membatasi klaim replikasi Banks. [Audit aturan, status, dan hasil publikasi](gizmo_fidelity_audit.md).
@@ -211,7 +213,7 @@ flowchart LR
 
 ### Berkas kode dan dokumentasi
 
-- Pengaturan dispatch dan kompatibilitas cfg ada di [assemblyConfig](../src/assemblyConfig.m), [validateAssemblyConfig](../src/validateAssemblyConfig.m), [assemblyDispatchPolicy](../src/assemblyDispatchPolicy.m), [assemblyEngine](../src/assemblyEngine.m), dan [editor parameter](../src/editAssemblyParameters.m).
+- Pengaturan dispatch dan kompatibilitas cfg ada di [assemblyConfig](../src/assemblyConfig.m), [validateAssemblyConfig](../src/validateAssemblyConfig.m), [assemblyDispatchPolicy](../src/assemblyDispatchPolicy.m), dan [editor parameter](../src/editAssemblyParameters.m). Implementasi saat audit tersedia pada revisi Git `b5319d5`. Model saat ini memakai [aksi bagan Stateflow](../src/assemblyNativeEpoch.m).
 - Jalur bukti terpisah memakai [runGizmoAuditCase](../src/runGizmoAuditCase.m), [summarizeGizmoAudit](../src/summarizeGizmoAudit.m), [auditGizmoDispatch](../src/auditGizmoDispatch.m), dan [exportGizmoAuditCharts](../src/exportGizmoAuditCharts.m). [runInputAnalysis](../src/runInputAnalysis.m), [runWarmupDiagnostics](../src/runWarmupDiagnostics.m), dan [analyzeWelchWarmup](../src/analyzeWelchWarmup.m) menerima tujuan bukti atau resolusi tambahan.
 - [verifyAssemblyDispatch](../src/verifyAssemblyDispatch.m) memuat fixture pembeda FIFO dan prioritas, perbaikan, dan istirahat. [Audit fidelitas](gizmo_fidelity_audit.md) merinci aturan, hasil, dan sumber.
 

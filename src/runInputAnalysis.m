@@ -2,10 +2,11 @@ function analysis = runInputAnalysis(sampleCount, sampleSeed, options)
 %RUNINPUTANALYSIS Export source parameters and illustrative input samples.
 arguments
     sampleCount (1,1) double {mustBeInteger,mustBeGreaterThan(sampleCount,1)} = 1000
-    sampleSeed (1,1) double {mustBeInteger,mustBeInRange(sampleSeed,0,4294967295)} = 13520
-    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'results','analysis','input')
-    options.ImageFolder (1,1) string = fullfile(assemblyProjectRoot(),'img','input')
-    options.Resolution (1,1) double {mustBeInteger,mustBePositive} = 240
+    sampleSeed (1,1) double {mustBeInteger,mustBeBetween(sampleSeed,0,4294967295)} = 13520
+    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','input')
+    options.ImageFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','input','figures')
+    options.Resolution (1,1) double {mustBeInteger,mustBePositive} = 150
+    options.DrawFigures (1,1) logical = true
 end
 
 dataDir = options.DataFolder;
@@ -13,32 +14,34 @@ imageDir = options.ImageFolder;
 if ~isfolder(dataDir)
     mkdir(dataDir);
 end
-if ~isfolder(imageDir)
+if options.DrawFigures && ~isfolder(imageDir)
     mkdir(imageDir);
 end
 
 cfg = assemblyConfig(1);
-specification = distributionParameters(cfg);
+[specification,samples,diagnostics] = assemblyInputData(cfg,sampleCount,sampleSeed);
 system = systemParameters(cfg);
 parts = table(string(('A':'F').'),cfg.partStation(:),cfg.batchSize(:),cfg.resupplyTime(:), ...
     repmat("Banks, Table 3, printed page 521",6,1), ...
     'VariableNames',{'Part','Station','UnitsPerBatch','ResupplySeconds','Reference'});
 
-[samples,diagnostics] = sampleDistributions(specification,sampleCount,sampleSeed);
+
 writetable(specification,fullfile(dataDir,'distributionParameters.csv'));
 writetable(system,fullfile(dataDir,'systemParameters.csv'));
 writetable(parts,fullfile(dataDir,'partResupply.csv'));
 writetable(samples,fullfile(dataDir,'syntheticInputSamples.csv'));
 writetable(diagnostics,fullfile(dataDir,'inputDiagnostics.csv'));
 
-inputNames = ["Processing time","Time to failure","Repair time"];
-chartTitles = ["Manual processing times","Times to failure","Repair times"];
-axisTitles = ["Processing duration (seconds)","Active working time (minutes)","Repair duration (minutes)"];
-imageNames = ["processingTimes.png","failureTimes.png","repairTimes.png"];
-for family = 1:numel(chartTitles)
-    take = diagnostics.Input == inputNames(family);
-    plotDistributions(diagnostics(take,:),samples,chartTitles(family),axisTitles(family), ...
-        sampleCount,fullfile(imageDir,imageNames(family)),options.Resolution);
+if options.DrawFigures
+    inputNames = ["Processing time","Time to failure","Repair time"];
+    chartTitles = ["Manual processing times","Times to failure","Repair times"];
+    axisTitles = ["Processing duration (seconds)","Active working time (minutes)","Repair duration (minutes)"];
+    imageNames = ["processingTimes.png","failureTimes.png","repairTimes.png"];
+    for family = 1:numel(chartTitles)
+        take = diagnostics.Input == inputNames(family);
+        plotDistributions(diagnostics(take,:),samples,chartTitles(family),axisTitles(family), ...
+            sampleCount,fullfile(imageDir,imageNames(family)),options.Resolution);
+    end
 end
 
 notes = [
@@ -70,20 +73,7 @@ analysis = struct('specification',specification,'system',system,'parts',parts, .
     'samples',samples,'diagnostics',diagnostics);
 end
 
-function specification = distributionParameters(cfg)
-station = [(1:6)'; (1:5)'; (1:5)'];
-input = [repmat("Processing time",6,1); repmat("Time to failure",5,1); repmat("Repair time",5,1)];
-processingFamily = repmat("Uniform",6,1);
-processingFamily(cfg.processSpread == 0) = "Constant";
-family = [processingFamily; repmat("Exponential",5,1); repmat("Uniform",5,1)];
-units = [repmat("seconds",6,1); repmat("minutes",10,1)];
-meanValue = [cfg.processMean(:); cfg.meanFailure(1:5)'/60; cfg.meanRepair(1:5)'/60];
-lower = [(cfg.processMean-cfg.processSpread)'; zeros(5,1); (cfg.meanRepair(1:5)-cfg.repairSpread(1:5))'/60];
-upper = [(cfg.processMean+cfg.processSpread)'; Inf(5,1); (cfg.meanRepair(1:5)+cfg.repairSpread(1:5))'/60];
-reference = [repmat("Banks, Table 3, printed page 521",6,1); repmat("Banks, Table 4, printed page 521",10,1)];
-specification = table(station,input,family,units,meanValue,lower,upper,reference, ...
-    'VariableNames',{'Station','Input','Distribution','Unit','Mean','LowerBound','UpperBound','Reference'});
-end
+
 
 function system = systemParameters(cfg)
 parameter = [repmat("Baseline buffer capacity",6,1); ...
@@ -106,47 +96,7 @@ system = table(parameter,station,value,unit,reference, ...
     'VariableNames',{'Parameter','StationOrScope','Value','Unit','Reference'});
 end
 
-function [samples,diagnostics] = sampleDistributions(specification,sampleCount,sampleSeed)
-diagnostics = specification(specification.Distribution ~= "Constant",:);
-stream = RandStream('mt19937ar','Seed',sampleSeed);
-count = height(diagnostics);
-values = zeros(sampleCount,count);
-theoreticalStd = zeros(count,1);
-cdfDistance = zeros(count,1);
-rank = (1:sampleCount)'/sampleCount;
 
-for k = 1:count
-    q = rand(stream,sampleCount,1);
-    lo = diagnostics.LowerBound(k);
-    hi = diagnostics.UpperBound(k);
-    mu = diagnostics.Mean(k);
-    if diagnostics.Distribution(k) == "Uniform"
-        values(:,k) = lo+(hi-lo)*q;
-        theoreticalStd(k) = (hi-lo)/sqrt(12);
-        theoreticalCdf = (sort(values(:,k))-lo)/(hi-lo);
-    else
-        values(:,k) = -mu*log1p(-q);
-        theoreticalStd(k) = mu;
-        theoreticalCdf = -expm1(-sort(values(:,k))/mu);
-    end
-    cdfDistance(k) = max([rank-theoreticalCdf; theoreticalCdf-rank+1/sampleCount]);
-end
-
-assert(all(isfinite(values),'all') && all(values >= diagnostics.LowerBound.','all') && ...
-    all(values <= diagnostics.UpperBound.','all'),'Input samples exceed their source support.');
-diagnostics.SampleCount = repmat(sampleCount,count,1);
-diagnostics.SampleMean = mean(values,1).';
-diagnostics.TheoreticalStd = theoreticalStd;
-diagnostics.SampleStd = std(values,0,1).';
-diagnostics.SampleMin = min(values,[],1).';
-diagnostics.SampleMax = max(values,[],1).';
-diagnostics.EmpiricalCdfDistance = cdfDistance;
-
-samples = table(repelem(diagnostics.Station,sampleCount),repelem(diagnostics.Input,sampleCount), ...
-    repelem(diagnostics.Distribution,sampleCount),repelem(diagnostics.Unit,sampleCount), ...
-    repmat((1:sampleCount)',count,1),values(:), ...
-    'VariableNames',{'Station','Input','Distribution','Unit','SampleIndex','Value'});
-end
 
 function plotDistributions(rows,samples,chartTitle,axisTitle,sampleCount,outputPath,resolution)
 figureHandle = figure('Visible','off','Color','w','Position',[80 80 1180 700]);
@@ -155,11 +105,9 @@ theme(figureHandle,'light');
 layout = tiledlayout(figureHandle,2,ceil(height(rows)/2),'TileSpacing','compact','Padding','compact');
 ink = [.12 .19 .24];
 muted = [.31 .39 .44];
-title(layout,chartTitle,'FontSize',23,'FontName','Arial','FontWeight','bold','Color',ink);
-subtitle(layout,sprintf('%d synthetic draws per station, Banks inputs on printed page 521',sampleCount), ...
-    'FontSize',13,'FontName','Arial','Color',muted);
-xlabel(layout,axisTitle,'FontName','Arial','FontSize',14,'Color',ink);
-ylabel(layout,'Density','FontName','Arial','FontSize',14,'Color',ink);
+title(layout,chartTitle,'FontSize',23,'FontName','Times New Roman','FontWeight','bold','Color',ink);
+xlabel(layout,axisTitle,'FontName','Times New Roman','FontSize',14,'Color',ink);
+ylabel(layout,'Density','FontName','Times New Roman','FontSize',14,'Color',ink);
 
 teal = [.18 .56 .59];
 orange = [.76 .30 .15];
@@ -167,6 +115,7 @@ for k = 1:height(rows)
     ax = nexttile(layout);
     keep = samples.Input == rows.Input(k) & samples.Station == rows.Station(k);
     values = samples.Value(keep);
+    assert(numel(values)==sampleCount,'Unexpected input sample count.');
     lo = rows.LowerBound(k);
     hi = rows.UpperBound(k);
     mu = rows.Mean(k);
@@ -189,7 +138,7 @@ for k = 1:height(rows)
     f = plot(ax,x,y,'Color',orange,'LineWidth',2.1);
     xlim(ax,[x(1),x(end)]);
     grid(ax,'on');
-    ax.FontName = 'Arial';
+    ax.FontName = 'Times New Roman';
     ax.FontSize = 11;
     ax.Box = 'off';
     ax.Color = [.98 .989 .991];
@@ -199,8 +148,9 @@ for k = 1:height(rows)
     ax.GridAlpha = .7;
     ax.XGrid = 'off';
     ax.Layer = 'top';
-    title(ax,"Station "+string(rows.Station(k)),'FontWeight','bold','FontSize',13,'Color',ink);
-    subtitle(ax,stationNote,'FontWeight','normal','FontSize',11,'Color',muted);
+    text(ax,.5,1.01,"S"+string(rows.Station(k))+" · "+stationNote, ...
+        'Units','normalized','HorizontalAlignment','center','VerticalAlignment','bottom', ...
+        'FontName','Times New Roman','FontSize',12,'Color',ink);
 end
 key = legend(ax,[h,f],{'Synthetic samples','Theoretical density'}, ...
     'Orientation','horizontal','FontSize',12,'Box','off','TextColor',ink);

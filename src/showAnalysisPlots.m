@@ -1,12 +1,19 @@
-function fig = showAnalysisPlots(group)
+function fig = showAnalysisPlots(group,parent,index)
 %SHOWANALYSISPLOTS Inspect saved analysis data using interactive MATLAB axes.
 arguments
     group (1,1) string {mustBeMember(group,["input","output"])} = "output"
+    parent = []
+    index = 1
 end
 
 root = assemblyProjectRoot();
 analysisFolder = fullfile(root,'results','analysis');
-imageFolder = fullfile(root,'img',group);
+migration = fullfile(root,'outputs','simevents_migration');
+imageFolder = fullfile(migration,'interactive',group);
+inputFolder = fullfile(migration,'input');
+if ~all(isfile(fullfile(inputFolder,["distributionParameters.csv","syntheticInputSamples.csv","systemParameters.csv"])))
+    inputFolder = fullfile(analysisFolder,'input');
+end
 if group == "input"
     dashboardTitle = "Input analysis";
     labels = ["Processing times","Times to failure","Repair times"];
@@ -15,8 +22,8 @@ if group == "input"
         "Synthetic draws for manual stations. Banks Table 3, printed page 521.", ...
         "Synthetic draws for stations with random failures. Banks Table 4, printed page 521.", ...
         "Synthetic draws for stations with repairs. Banks Table 4, printed page 521."];
-    data.parameters = readSource(fullfile(analysisFolder,'input','distributionParameters.csv'));
-    data.samples = readSource(fullfile(analysisFolder,'input','syntheticInputSamples.csv'));
+    data.parameters = readSource(fullfile(inputFolder,'distributionParameters.csv'));
+    data.samples = readSource(fullfile(inputFolder,'syntheticInputSamples.csv'));
 else
     dashboardTitle = "Output analysis";
     labels = ["Welch warmup","Baseline throughput","Baseline station status", ...
@@ -28,17 +35,34 @@ else
         "Independent baseline replications and 95% t intervals. Banks, printed page 523.", ...
         "Station shares use elapsed time. Active repair and the book's down category have different definitions.", ...
         "Output is paired by replication ID using common random numbers. Banks, printed pages 524 and 525."];
-    outputFolder = fullfile(analysisFolder,'output');
+    outputFolder = fullfile(migration,'analysis_output');
+    baselineRuns = fullfile(migration,'experiments','replications','replication_01.csv');
+    if ~isfile(baselineRuns)
+        baselineRuns = fullfile(migration,'historical','replications','replication_01.csv');
+    end
+    required = ["welch_curves.csv","welch_sensitivity.csv","baseline_throughput.csv", ...
+        "baseline_station_status.csv","paired_configurations.csv"];
+    if ~all(isfile(fullfile(outputFolder,required))) || ~isfile(baselineRuns)
+        dashboardTitle = "Output analysis (archive)";
+        outputFolder = fullfile(analysisFolder,'output');
+        baselineRuns = fullfile(root,'results','experiments','replications','replication_01.csv');
+    end
     data.welch = readSource(fullfile(outputFolder,'welch_curves.csv'));
     data.sensitivity = readSource(fullfile(outputFolder,'welch_sensitivity.csv'));
-    data.schedule = readSource(fullfile(analysisFolder,'input','systemParameters.csv'));
+    data.schedule = readSource(fullfile(inputFolder,'systemParameters.csv'));
     data.baseline = readSource(fullfile(outputFolder,'baseline_throughput.csv'));
-    data.baselineRuns = readSource(fullfile(root,'results','experiments','replications', ...
-        'replication_01.csv'));
+    data.baselineRuns = readSource(baselineRuns);
     data.stations = readSource(fullfile(outputFolder,'baseline_station_status.csv'));
     data.paired = readSource(fullfile(outputFolder,'paired_configurations.csv'));
 end
 
+activeLayout=[];
+if ~isempty(parent)
+    plotPanel=parent;
+    selectPlot(struct('Value',index),[]);
+    fig=activeLayout;
+    return
+end
 fig = uifigure('Name',dashboardTitle + " | Gizmo assembly line", ...
     'Position',[110 70 1180 775],'Color',[.96 .97 .98], ...
     'Visible','off','Tag','AssemblyAnalysisFigure');
@@ -85,7 +109,7 @@ end
 fig.Visible = 'on';
 
     function selectPlot(control,~)
-        if isgraphics(activeLayout)
+        if ~isempty(activeLayout) && isgraphics(activeLayout)
             delete(activeLayout);
         end
         if group == "input"
@@ -102,7 +126,7 @@ fig.Visible = 'on';
                     activeLayout = plotPairedComparisons(plotPanel,data.paired);
             end
         end
-        sourceLabel.Text = sources(control.Value);
+        if isempty(parent), sourceLabel.Text = sources(control.Value); end
     end
 
     function savePlot(~,~)
@@ -136,7 +160,7 @@ fig.Visible = 'on';
                 uialert(fig,'Use the .png filename extension.','Save as PNG');
                 return
             end
-            exportgraphics(activeLayout,path,'Resolution',180,'BackgroundColor','white', ...
+            exportgraphics(activeLayout,path,'Resolution',150,'BackgroundColor','white', ...
                 'Padding',14);
         catch cause
             uialert(fig,cause.message,'Could not save plot');
@@ -146,7 +170,7 @@ end
 
 function data = readSource(path)
 assert(isfile(path),'Assembly:MissingAnalysisData','Analysis data file is missing. %s',path);
-data = readtable(path,'TextType','string');
+data = readtable(path,'TextType','string','Delimiter',',','VariableNamingRule','preserve');
 end
 
 function layout = plotInputDistribution(parent,data,family)

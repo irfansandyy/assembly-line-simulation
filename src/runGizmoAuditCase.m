@@ -6,12 +6,14 @@ arguments
     replicationIds (1,:) double {mustBeInteger,mustBePositive,mustBeNonempty}
     options.RecordEvents (1,1) logical = true
     options.SaveFirstTrace (1,1) logical = false
+    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','audit_runs')
+    options.RunModel (1,1) function_handle = @runAssemblyModel
 end
 assert(~isempty(regexp(label,'^[a-z][a-z0-9_]*$','once')), ...
     'Gizmo:InvalidAuditLabel','Use a lowercase scenario name with letters, digits, and underscores.');
 assert(numel(unique(replicationIds)) == numel(replicationIds),'Duplicate replication ID.');
 assert(~options.SaveFirstTrace || options.RecordEvents,'A saved event trace requires event logging.');
-folder = fullfile(assemblyProjectRoot(),'results','gizmo_audit');
+folder = options.DataFolder;
 if ~isfolder(folder)
     mkdir(folder);
 end
@@ -38,16 +40,18 @@ for k = 1:n
     cfg = config;
     cfg.replication = replicationIds(k);
     configs(k) = cfg;
-    trace = runAssemblyModel(cfg,options.RecordEvents);
+    trace = options.RunModel(cfg,options.RecordEvents);
     [measurements(k,:),statusSeconds(k,:),rackMin(k,:),rackMax(k,:)] = ...
         measureTrace(trace,cfg,options.RecordEvents);
     if k == 1 && options.SaveFirstTrace
         save(fullfile(folder,label+"_first_trace.mat"),'trace','cfg','-v7');
     end
     fprintf(['%s | preset %d | seed %d rep %d | stop %.0f s | finished %d (%d measured), ' ...
-        '%.3f Gizmos/shift | time-weighted WIP %.3f Gizmos | racks min %s max %s | conservation %g\n'], ...
+        '%.3f Gizmos/shift | time-weighted WIP %.3f Gizmos | racks min %s max %s | ' ...
+        'conservation %g | max duration error %.3g s\n'], ...
         label,cfg.policy,cfg.seed,cfg.replication,cfg.stopTime, ...
-        measurements(k,1:4),mat2str(rackMin(k,:)),mat2str(rackMax(k,:)),measurements(k,6));
+        measurements(k,1:4),mat2str(rackMin(k,:)),mat2str(rackMax(k,:)),measurements(k,6), ...
+        max(abs(sum(reshape(statusSeconds(k,:),6,6),2)-cfg.measurement)));
 end
 runs = [runs, array2table(measurements,'VariableNames',{'Completed','MeasuredCompleted', ...
     'GizmosPerShift','MeanWip','FinalWip','ConservationError','Snapshots'}), ...
@@ -55,7 +59,7 @@ runs = [runs, array2table(measurements,'VariableNames',{'Completed','MeasuredCom
     array2table(rackMax,'VariableNames',fillColumns+"_Max"), ...
     array2table(100*statusSeconds/config.measurement,'VariableNames',statusColumns)];
 save(fullfile(folder,label+"_configs.mat"),'configs','statusSeconds','statusColumns');
-writetable(runs,fullfile(folder,label+".csv"));
+writetable(runs,fullfile(folder,label+".csv"),'Delimiter',',');
 fprintf('%s | mean %.3f Gizmos/shift from %d replications\n',label,mean(runs.GizmosPerShift),n);
 end
 

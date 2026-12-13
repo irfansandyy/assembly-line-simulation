@@ -1,28 +1,31 @@
-function verifyAssemblyModel()
+function verifyAssemblyModel(runModel,options)
 %VERIFYASSEMBLYMODEL Check the line against deterministic event times.
-load_system('assembly_line');
+arguments
+    runModel (1,1) function_handle = @runAssemblyModel
+    options.NativeModel (1,1) string = "assembly_line"
+end
 cfg = assemblyConfig(33);
 cfg.processSpread(:) = 0;
 cfg.meanFailure(:) = Inf;
 cfg.breakOffset = Inf;
 cfg.stopTime = 600;
 cfg.warmup = 0;
-log = runModel(cfg);
-checkLog(log, cfg);
-first = find(log.signals.values(:,1) > 0,1);
-assert(log.time(first) == 316, 'The first Gizmo should complete at t=316 s.');
-assert(all(log.signals.values(:,20) == 2), 'This fixture requires two automatic-station operators.');
+trace = runModel(cfg);
+checkLog(trace, cfg);
+first = find(trace.signals.values(:,1) > 0,1);
+assert(trace.time(first) == 316, 'The first Gizmo should complete at t=316 s.');
+assert(all(trace.signals.values(:,20) == 2), 'This fixture requires two automatic-station operators.');
 fprintf('PASS six-station route and first completion at 316 s.\n');
 
 cfg.breakOffset = 180;
 cfg.stopTime = 2200;
-log = runModel(cfg);
-checkLog(log, cfg);
-atBreak = log.signals.values(log.time == 180,8:13);
+trace = runModel(cfg);
+checkLog(trace, cfg);
+atBreak = trace.signals.values(trace.time == 180,8:13);
 assert(isequal(atBreak([1 2 3 6]),[6 6 6 6]) && atBreak(4) == 1, ...
     'Manual work must pause while S4 keeps processing during the break.');
-first = find(log.signals.values(:,1) > 0,1);
-assert(log.time(first) == 2090, 'Unexpected first completion after the break.');
+first = find(trace.signals.values(:,1) > 0,1);
+assert(trace.time(first) == 2090, 'Unexpected first completion after the break.');
 fprintf('PASS break handling and first completion at 2090 s.\n');
 
 cfg = assemblyConfig();
@@ -32,9 +35,9 @@ cfg.processSpread(:) = 0;
 cfg.processMean(2) = 65;
 cfg.warmup = 0;
 cfg.stopTime = 3600;
-log = runModel(cfg);
-checkLog(log, cfg);
-values = log.signals.values;
+trace = runModel(cfg);
+checkLog(trace, cfg);
+values = trace.signals.values;
 usesOperator = ismember(values(:,11:12),[4 7 8]);
 assert(all(sum(usesOperator,2) <= 1) && any(values(:,11:12) == 5,'all'), ...
     'Shared-operator exclusivity or waiting failed.');
@@ -43,9 +46,8 @@ assert(any(values(:,8:13) == 2,'all') && any(values(:,8:13) == 3,'all'), ...
 assert(all(values(end,71:76) > 0), 'Every part must be resupplied in this fixture.');
 fprintf('PASS shared operator, blocking, starvation and batch resupply A through F.\n');
 
-cfg.outputInterval = cfg.stopTime;
-summary = runModel(cfg);
-assert(isequaln(summary.signals.values(end,:), values(end,:)), ...
+summary = runModel(cfg,false);
+assert(isscalar(summary.time) && isequaln(summary.signals.values,values(end,:)), ...
     'The single final snapshot must match the full event trace.');
 fprintf('PASS full trace and final-snapshot equivalence.\n');
 
@@ -54,22 +56,38 @@ cfg.meanFailure(:) = Inf;
 cfg.meanRepair(1) = 30;
 cfg.repairSpread(1) = 0;
 cfg.warmup = 0;
-state = assemblyEngine('init', cfg);
-state.failLeft(1) = 3;
-state.pending = 3;
-[state, v] = assemblyEngine('advance',state,3);
-assert(v(8) == 4 && v(22) == 1 && v(65) == 1, 'S1 did not enter repair when expected.');
-[state, v] = assemblyEngine('advance',state,33);
-assert(v(8) == 7 && v(22) == 1 && state.workLeft(1) == 7, ...
+cfg.stopTime = 40;
+streams = RandStream.create('mrg32k3a','NumStreams',18,'Seed',cfg.seed,'CellOutput',true);
+for substream = 1:50
+    streams{7}.Substream = substream;
+    activeTimes = -log(rand(streams{7},1,2));
+    meanFailure = 3/activeTimes(1);
+    if meanFailure*activeTimes(1) == 3 && meanFailure*activeTimes(2) > 7
+        cfg.replication = substream;
+        cfg.meanFailure(1) = meanFailure;
+        break
+    end
+end
+assert(isfinite(cfg.meanFailure(1)),'Could not construct the interrupted loading fixture.');
+repair = runModel(cfg);
+v = repair.signals.values;
+start = find(repair.time == 3,1);
+resumed = find(repair.time == 33,1);
+processing = find(v(:,8) == 1,1);
+assert(~isempty(start) && isequal(v(start,[8 22 65]),[4 1 1]), ...
+    'S1 did not enter repair when expected.');
+assert(~isempty(resumed) && ~isempty(processing) && isequal(v(resumed,[8 22]),[7 1]) ...
+    && repair.time(processing)-repair.time(resumed) == 7, ...
     'Loading must resume with seven seconds remaining on the same Gizmo.');
-[~, v] = assemblyEngine('advance',state,40);
-assert(v(8) == 1 && v(22) == 1, 'Processing should start at t=40 s.');
+assert(repair.time(processing) == 40 && v(processing,22) == 1, ...
+    'Processing should start at t=40 s.');
 fprintf('PASS repair resumes the active phase on the same Gizmo.\n');
 
 cfg = assemblyConfig();
 cfg.stopTime = 900;
-recorded = runAssemblyModel(cfg);
-live = AssemblyPlayback(cfg);
+recorded = runModel(cfg);
+live = AssemblyPlayback(cfg,NativeModel=options.NativeModel);
+closeLive = onCleanup(@() delete(live));
 replay = AssemblyPlayback(recorded);
 for time = [0 1 59 60 121.3 238.7 599.8 900]
     live.seek(time);
@@ -83,13 +101,6 @@ live.seek(59);
 assert(isequal(live.Snapshot,replay.Snapshot), ...
     'Restarting and seeking must reproduce the same simulated state.');
 fprintf('PASS live and replay agree with Simulink, including restart and reverse seek.\n');
-end
-
-function log = runModel(cfg)
-input = Simulink.SimulationInput('assembly_line');
-input = input.setVariable('cfg',cfg,'Workspace','assembly_line');
-out = sim(input);
-log = out.assemblyLog;
 end
 
 function checkLog(log,cfg)

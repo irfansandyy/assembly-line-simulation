@@ -1,6 +1,6 @@
 classdef AssemblyPlayback < handle
     %ASSEMBLYPLAYBACK Supply timestamped snapshots to a graphical viewer.
-    % Live mode computes each event once. Replay reads the saved snapshots.
+    % Live mode advances the SimEvents model. Replay reads recorded snapshots.
     properties (SetAccess = private)
         Mode
         Time
@@ -14,14 +14,19 @@ classdef AssemblyPlayback < handle
 
     properties (Access = private)
         Config
-        UpcomingState
-        FutureTime
         Times
         Frames
+        NativeModel
+        NativeRun
+        ClosedHistory
     end
 
     methods
-        function obj = AssemblyPlayback(configOrTrace)
+        function obj = AssemblyPlayback(configOrTrace,options)
+            arguments
+                configOrTrace (1,1) struct
+                options.NativeModel (1,1) string = "assembly_line"
+            end
             if isfield(configOrTrace,'signals')
                 obj.Mode = "replay";
                 times = configOrTrace.time(:);
@@ -36,7 +41,8 @@ classdef AssemblyPlayback < handle
                 obj.EndTime = times(end);
             else
                 obj.Mode = "live";
-                obj.Config = configOrTrace;
+                obj.Config = validateAssemblyConfig(configOrTrace);
+                obj.NativeModel = options.NativeModel;
                 obj.StartTime = 0;
                 obj.EndTime = obj.Config.stopTime;
             end
@@ -49,9 +55,16 @@ classdef AssemblyPlayback < handle
                 obj.seek(obj.StartTime);
                 return
             end
-            [state,obj.Snapshot,nextEvent] = assemblyEngine('init',obj.Config);
-            obj.EventTime = obj.StartTime;
-            obj.scheduleUpcoming(state,nextEvent);
+            obj.closeLiveRun();
+            obj.ClosedHistory = [];
+            obj.NativeRun = AssemblySimEventsLiveRun(obj.Config,obj.NativeModel);
+            try
+                obj.seek(obj.StartTime);
+            catch failure
+                delete(obj.NativeRun);
+                obj.NativeRun = [];
+                rethrow(failure)
+            end
         end
 
         function seek(obj,time)
@@ -65,30 +78,46 @@ classdef AssemblyPlayback < handle
                 obj.NextSnapshot = obj.Frames(nextFrame,:);
             else
                 assert(time >= obj.Time,'Assembly:LiveSeekBack','Restart the live run to move backward.');
-                while obj.NextTime <= time && obj.NextTime > obj.EventTime
-                    obj.EventTime = obj.NextTime;
-                    obj.Snapshot = obj.NextSnapshot;
-                    obj.scheduleUpcoming(obj.UpcomingState,obj.FutureTime);
-                end
+                [obj.EventTime,obj.Snapshot,obj.NextTime,obj.NextSnapshot] = obj.NativeRun.frame(time);
             end
             obj.Time = time;
         end
-    end
 
-    methods (Access = private)
-        function scheduleUpcoming(obj,state,nextEvent)
-            if nextEvent > obj.EndTime
-                obj.NextTime = obj.EventTime;
-                obj.NextSnapshot = obj.Snapshot;
-                return
+        function restartAt(obj,id)
+            obj.Config.replication = id;
+            obj.Config = validateAssemblyConfig(obj.Config);
+            obj.reset();
+        end
+
+        function [t,x,d] = history(obj)
+            if obj.Mode == "replay"
+                n = find(obj.Times<=obj.Time,1,'last');
+                t = obj.Times(1:n);
+                x = obj.Frames(1:n,:);
+                d = zeros(0,4);
+            elseif ~isempty(obj.NativeRun)
+                [t,x,d] = obj.NativeRun.history(obj.Time);
+            else
+                [t,x,d] = obj.ClosedHistory{:};
             end
-            % Keep the computed next event. Random streams are handle objects,
-            % so this advance must never be repeated using the previous state.
-            [obj.UpcomingState,obj.NextSnapshot,obj.FutureTime] = ...
-                assemblyEngine('advance',state,nextEvent);
-            obj.NextTime = nextEvent;
+        end
+
+        function closeLiveRun(obj,keep)
+            if nargin>1 && keep && ~isempty(obj.NativeRun)
+                [t,x,d] = obj.history();
+                obj.ClosedHistory = {t,x,d};
+            end
+            if ~isempty(obj.NativeRun)
+                delete(obj.NativeRun);
+                obj.NativeRun = [];
+            end
+        end
+
+        function delete(obj)
+            obj.closeLiveRun();
         end
     end
+
 end
 
 function valid = validSnapshotWidth(width)

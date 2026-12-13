@@ -1,9 +1,10 @@
-function [contests, diagnostics] = auditGizmoDispatch(trace, cfg, label)
+function [contests, diagnostics] = auditGizmoDispatch(trace, cfg, label, options)
 %AUDITGIZMODISPATCH Read competition and overlapping delay from an event log.
 arguments
     trace (1,1) struct
     cfg (1,1) struct
     label (1,1) string = "baseline"
+    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','audit_runs')
 end
 time = trace.time(:);
 snap = trace.signals.values;
@@ -65,10 +66,10 @@ seconds = (duration.'*double(masks)).';
 diagnostics = table(metric,seconds,100*seconds/cfg.measurement, ...
     100*seconds/(cfg.measurement-sum(duration(status(:,1) == 6))), ...
     'VariableNames',{'Metric','Seconds','CalendarPercent','OutsideLunchPercent'});
-folder = fullfile(assemblyProjectRoot(),'results','gizmo_audit');
+folder = options.DataFolder;
 if ~isfolder(folder), mkdir(folder); end
-writetable(contests,fullfile(folder,label+"_contests.csv"));
-writetable(diagnostics,fullfile(folder,label+"_trace_diagnostics.csv"));
+writetable(contests,fullfile(folder,label+"_contests.csv"),'Delimiter',',');
+writetable(diagnostics,fullfile(folder,label+"_trace_diagnostics.csv"),'Delimiter',',');
 fprintf('%s, rep %d: %d observed competing grants, %d class-order reversals.\n', ...
     label,cfg.replication,height(contests),nnz(contests.ClassPriorityWouldReverse));
 disp(diagnostics);

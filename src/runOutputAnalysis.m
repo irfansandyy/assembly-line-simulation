@@ -1,11 +1,16 @@
-function results = runOutputAnalysis(projectRoot)
+function results = runOutputAnalysis(projectRoot,options)
 % Summarize the 640 recorded experiment runs and check initialization bias.
 arguments
     projectRoot (1,1) string = string(assemblyProjectRoot())
+    options.ReplicationFolder (1,1) string = fullfile(projectRoot,'outputs','simevents_migration','experiments','replications')
+    options.DiagnosticFile (1,1) string = fullfile(projectRoot,'outputs','simevents_migration','diagnostics','warmup_diagnostics.mat')
+    options.ResultsFolder (1,1) string = fullfile(projectRoot,'outputs','simevents_migration','analysis_output')
+    options.ImageFolder (1,1) string = fullfile(projectRoot,'outputs','simevents_migration','analysis_output','figures')
+    options.Resolution (1,1) double {mustBeInteger,mustBePositive} = 150
 end
 
-resultsFolder = fullfile(projectRoot,'results','analysis','output');
-imageFolder = fullfile(projectRoot,'img','output');
+resultsFolder = options.ResultsFolder;
+imageFolder = options.ImageFolder;
 if ~isfolder(resultsFolder)
     mkdir(resultsFolder);
 end
@@ -13,10 +18,8 @@ if ~isfolder(imageFolder)
     mkdir(imageFolder);
 end
 
-replicationFolder = fullfile(projectRoot,'results','experiments','replications');
-diagnosticFile = fullfile(projectRoot,'results','diagnostics','warmup_diagnostics.mat');
 statusNames = ["Busy","Blocked","Starved","Repair","WaitingForOperator","Break"];
-[throughput, stationPercent] = readRuns(replicationFolder,statusNames);
+[throughput, stationPercent] = readRuns(options.ReplicationFolder,statusNames);
 baseline = throughput(:,1);
 sampleCount = numel(baseline);
 degreesOfFreedom = sampleCount - 1;
@@ -34,7 +37,7 @@ results.baselineStation = summarizeBaselineStation(stationPercent,statusNames,cr
 [results.paired,results.pairedStation] = summarizePairs( ...
     throughput,stationPercent,statusNames,critical);
 [results.welchCurves,results.welchSensitivity] = analyzeWelchWarmup( ...
-    diagnosticFile,fullfile(imageFolder,'welch_warmup.png'));
+    options.DiagnosticFile,fullfile(imageFolder,'welch_warmup.png'),options.Resolution);
 
 writeTable(results.baseline,resultsFolder,'baseline_throughput.csv');
 writeTable(results.baselineStation,resultsFolder,'baseline_station_status.csv');
@@ -44,9 +47,9 @@ writeTable(results.welchCurves,resultsFolder,'welch_curves.csv');
 writeTable(results.welchSensitivity,resultsFolder,'welch_sensitivity.csv');
 
 plotBaseline(baseline,baselineCI,bookBaseline,target, ...
-    fullfile(imageFolder,'baseline_throughput.png'));
-plotStationStatus(results.baselineStation,fullfile(imageFolder,'baseline_station_status.png'));
-plotPairedResults(results.paired,fullfile(imageFolder,'paired_configurations.png'));
+    fullfile(imageFolder,'baseline_throughput.png'),options.Resolution);
+plotStationStatus(results.baselineStation,fullfile(imageFolder,'baseline_station_status.png'),options.Resolution);
+plotPairedResults(results.paired,fullfile(imageFolder,'paired_configurations.png'),options.Resolution);
 end
 
 function [throughput, stationPercent] = readRuns(folder,statusNames)
@@ -56,7 +59,7 @@ stationPercent = zeros(10,6,6,64);
 for configuration = 1:64
     file = fullfile(folder,sprintf('replication_%02d.csv',configuration));
     assert(isfile(file),'Gizmo:MissingReplications','Replication file is missing. %s',file);
-    run = sortrows(readtable(file),'Replication');
+    run = sortrows(readtable(file,'Delimiter',',','VariableNamingRule','preserve'),'Replication');
     assert(isequal(run.Replication,replicationIds) && all(run.Configuration == configuration), ...
         'Gizmo:InvalidReplications','Replication or configuration IDs do not match. %s',file);
     throughput(:,configuration) = run.GizmosPerShift;
@@ -170,7 +173,7 @@ writetable(data,temporary);
 movefile(temporary,fullfile(folder,name),'f');
 end
 
-function plotBaseline(baseline,modelCI,bookCI,target,path)
+function plotBaseline(baseline,modelCI,bookCI,target,path,resolution)
 fig = newFigure(1100,430);
 cleanup = onCleanup(@() delete(fig));
 layout = tiledlayout(fig,1,2,'Padding','compact','TileSpacing','compact');
@@ -180,7 +183,8 @@ hold(left,'on');
 xline(left,modelCI(1),'--','Mean','Color','#0E4E5D','LineWidth',1.4);
 xline(left,target,':','Target','Color','#A65D18','LineWidth',1.4, ...
     'LabelHorizontalAlignment','left');
-title(left,sprintf('Distribution across %d baseline replications',numel(baseline)));
+title(layout,sprintf('Baseline production and 95%% confidence intervals across %d replications',numel(baseline)), ...
+    'FontName','Times New Roman','FontWeight','bold');
 xlabel(left,'Gizmos per shift');
 ylabel(left,'Replication count');
 yticks(left,0:ceil(left.YLim(2)));
@@ -193,16 +197,15 @@ drawIntervals(right,1,bookCI(1),bookCI(2),bookCI(3),'#A65D18');
 xline(right,target,':','Target 390','Color','#A65D18','LineWidth',1.4, ...
     'LabelHorizontalAlignment','left');
 yticks(right,[1 2]);
-yticklabels(right,{'Banks, p. 523','Simulink'});
+yticklabels(right,{'Banks, p. 523','SimEvents'});
 ylim(right,[0.5 2.5]);
 xlim(right,[360 394]);
 xlabel(right,'Gizmos per shift');
-title(right,'Mean and 95% confidence interval');
 styleAxes(right);
-exportgraphics(fig,path,'Resolution',170,'Padding',12);
+exportgraphics(fig,path,'Resolution',resolution,'Padding',12);
 end
 
-function plotStationStatus(summary,path)
+function plotStationStatus(summary,path,resolution)
 fig = newFigure(1150,475);
 cleanup = onCleanup(@() delete(fig));
 layout = tiledlayout(fig,1,2,'Padding','compact','TileSpacing','compact');
@@ -217,7 +220,8 @@ yticklabels(left,"S" + (1:6));
 left.YDir = 'reverse';
 xlim(left,[0 100]);
 xlabel(left,'Share of observed time (%)');
-title(left,'Time-weighted station status');
+title(layout,'Time-weighted station status and selected measurements from Banks Table 6', ...
+    'FontName','Times New Roman','FontWeight','bold');
 legend(left,bars,{'Busy','Blocked','Starved','Active repair', ...
     'Waiting for operator','Break'},'Location','southoutside','NumColumns',2);
 styleAxes(left);
@@ -238,14 +242,13 @@ right.YDir = 'reverse';
 ylim(right,[0.5 height(data)+0.5]);
 xlim(right,[0 16]);
 xlabel(right,'Share of observed time (%)');
-title(right,'Selected metrics from Table 6');
-legend(right,[modelLine bookLine],{'Simulink','Banks'},'Location','southoutside', ...
+legend(right,[modelLine bookLine],{'SimEvents','Banks'},'Location','southoutside', ...
     'Orientation','horizontal');
 styleAxes(right);
-exportgraphics(fig,path,'Resolution',170,'Padding',12);
+exportgraphics(fig,path,'Resolution',resolution,'Padding',12);
 end
 
-function plotPairedResults(summary,path)
+function plotPairedResults(summary,path,resolution)
 fig = newFigure(1200,480);
 cleanup = onCleanup(@() delete(fig));
 layout = tiledlayout(fig,1,2,'Padding','compact','TileSpacing','compact');
@@ -266,7 +269,8 @@ xlim(left,[0 65]);
 xticks(left,[1 16 32 48 64]);
 xlabel(left,'Configuration ID');
 ylabel(left,'Difference from baseline (Gizmos per shift)');
-title(left,'Paired differences across 64 configurations');
+title(layout,'Paired production gains for 64 configurations and the twelve cases in Banks Table 7', ...
+    'FontName','Times New Roman','FontWeight','bold');
 legend(left,byOperators,{'One operator','Two operators'},'Location','southeast');
 styleAxes(left);
 
@@ -284,11 +288,10 @@ ylim(right,[0.5 max(y)+0.5]);
 xlim(right,[0 35]);
 xlabel(right,'Difference from baseline (Gizmos per shift)');
 ylabel(right,'Table 7 row');
-title(right,'Comparison with the twelve Table 7 configurations');
-legend(right,[modelLine bookLine],{'Simulink','Banks'},'Location','southoutside', ...
+legend(right,[modelLine bookLine],{'SimEvents','Banks'},'Location','southoutside', ...
     'Orientation','horizontal');
 styleAxes(right);
-exportgraphics(fig,path,'Resolution',170,'Padding',12);
+exportgraphics(fig,path,'Resolution',resolution,'Padding',12);
 end
 
 function marker = drawIntervals(ax,y,center,low,high,color,showCenter)
@@ -319,7 +322,7 @@ end
 function styleAxes(ax)
 grid(ax,'on');
 ax.GridAlpha = 0.15;
-ax.FontName = 'Arial';
+ax.FontName = 'Times New Roman';
 ax.FontSize = 11;
 ax.Box = 'off';
 ax.Layer = 'top';

@@ -88,8 +88,10 @@ sensitivity = [sensitivity,array2table(statistics,'VariableNames', ...
     'ThroughputDeviationAtWarmupPercent','WipDeviationAtWarmupPercent', ...
     'GizmosPerHourAtWarmup','WipAtWarmup','BothWithinToleranceAtBookWarmup'})];
 
-plotWelch(timeMinutes,[throughput wip],{smoothedThroughput,smoothedWip}, ...
-    windowBins,reference,warmupMinutes,[breakStart breakEnd],replicationCount,imageFile,resolution,scenarioLabel);
+if strlength(imageFile) > 0
+    plotWelch(timeMinutes,[throughput wip],{smoothedThroughput,smoothedWip}, ...
+        windowBins,reference,warmupMinutes,[breakStart breakEnd],replicationCount,imageFile,resolution,scenarioLabel);
+end
 end
 
 function smoothed = centeredMeans(values,halfWindowBins)
@@ -111,10 +113,10 @@ fig = figure('Visible','off','Position',[100 100 1180 660],'Color','white');
 cleanup = onCleanup(@() delete(fig));
 theme(fig,'light');
 layout = tiledlayout(fig,2,1,'TileSpacing','compact','Padding','compact');
-title(layout,sprintf('Welch warmup diagnostic across %d independent %s runs',runs,scenarioLabel));
+title(layout,sprintf('Welch warmup diagnostic across %d independent %s runs',runs,scenarioLabel), ...
+    'FontName','Times New Roman','FontWeight','bold');
 colors = ["#446995","#176C77","#9F5127"];
-metricTitle = ["Completed output","Work in process"];
-units = ["Gizmos per hour","Gizmos in the line"];
+units = ["Throughput (Gizmos per hour)","Work in process (Gizmos)"];
 for index = 1:2
     ax = nexttile(layout);
     hold(ax,'on');
@@ -134,11 +136,10 @@ for index = 1:2
     xticks(ax,0:60:minutes(end));
     grid(ax,'on');
     ax.GridAlpha = 0.15;
-    ax.FontName = 'Arial';
+    ax.FontName = 'Times New Roman';
     ax.FontSize = 11;
     ax.Box = 'off';
     ax.Layer = 'top';
-    title(ax,metricTitle(index));
     ylabel(ax,units(index));
     if index == 2
         xlabel(ax,'Time since initialization (minutes)');

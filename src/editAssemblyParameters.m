@@ -1,10 +1,13 @@
-function window = editAssemblyParameters(config,onApply)
+function window = editAssemblyParameters(config,onApply,slot)
 %EDITASSEMBLYPARAMETERS Edit a run configuration and apply it through a callback.
 arguments
     config (1,1) struct
     onApply (1,1) function_handle
+    slot (1,1) double = 0
 end
 
+previous=findall(groot,'Type','figure','Tag','AssemblyParameters');
+if ~isempty(previous), window=previous(1); figure(window); return; end
 draft = validateAssemblyConfig(config);
 window = uifigure('Name','Assembly Parameters','Position',[110 110 1050 665], ...
     'Tag','AssemblyParameters','Visible','off');
@@ -12,7 +15,7 @@ theme(window,'light');
 layout = uigridlayout(window,[4 1],'Padding',[24 18 24 18], ...
     'RowHeight',{33,23,'1x',38},'RowSpacing',9);
 uilabel(layout,'Text','Assembly parameters','FontSize',24,'FontWeight','bold');
-uilabel(layout,'Text','Load a book preset or adjust the inputs for the next run.', ...
+context=uilabel(layout,'Text','Adjust the next run.', ...
     'FontColor',[.27 .34 .40]);
 
 tabs = uitabgroup(layout);
@@ -30,7 +33,7 @@ place(preset,1,2);
 reset = uibutton(settings,'Text','Load book defaults','ButtonPushedFcn',@loadPreset, ...
     'Tag','LoadBookDefaults');
 place(reset,1,3);
-addLabel(settings,1,4,'Loading a preset replaces all edits.');
+addLabel(settings,1,4,'Keeps seed, ID and duration.');
 
 fields.seed = numericField(settings,2,1,'Random seed','Seed');
 fields.replication = numericField(settings,2,3,'Replication index','Replication');
@@ -114,6 +117,7 @@ window.Visible = 'on';
 
     function populate(value)
         draft = value;
+        context.Text="Next experiment  ·  Slot "+slot+"  ·  P"+draft.policy+"  ·  Apply leaves any running experiment unchanged.";
         preset.Value = value.policy;
         operators.Value = value.operatorCount;
         dispatch.Value = char(value.dispatchPolicy);
@@ -151,7 +155,13 @@ window.Visible = 'on';
     end
 
     function loadPreset(~,~)
-        populate(assemblyConfig(preset.Value));
+        slot=preset.Value+double(preset.Value>1);
+        value=assemblyScenario(slot);
+        value.seed=fields.seed.Value;
+        value.replication=fields.replication.Value;
+        value.warmup=fields.warmup.Value*3600;
+        value.measurement=fields.measurement.Value*3600;
+        populate(value);
         status.Text = sprintf('Loaded book preset %d.',draft.policy);
     end
 
@@ -217,7 +227,8 @@ window.Visible = 'on';
             value.initialParts = data.InitialUnits;
             value.resupplyTime = data.ResupplyTime;
 
-            onApply(validateAssemblyConfig(value));
+            value=validateAssemblyConfig(value);
+            if nargin(onApply)==2, onApply(value,slot); else, onApply(value); end
             if isvalid(window)
                 delete(window);
             end

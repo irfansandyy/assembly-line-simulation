@@ -1,5 +1,7 @@
 # Audit fidelitas lini Gizmo
 
+Catatan ini merekam pemeriksaan implementasi sebelum migrasi. [Bukti model SimEvents dan perbandingan hasil](../outputs/simevents_migration/README.md).
+
 ## Titik awal
 
 - Revisi awal **e980a348e7915c679b9b6464a9ae31e0f06a6380**. Status Git dan kedua diff kosong sebelum pekerjaan. Model Workspace bersih (Dirty=off) dan memuat preset 1, seed 13519, replikasi 1, kapasitas S1–S6 [4 2 2 2 1 2], satu operator otomatis, serta horizon 439.200 s. Konfigurasi lengkap Model Workspace dan konfigurasi replikasi ada di [arsip baseline sebelum edit](../results/gizmo_audit/pre_edit_baseline_trace.mat).

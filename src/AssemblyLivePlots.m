@@ -1,234 +1,407 @@
 classdef AssemblyLivePlots < handle
-    %ASSEMBLYLIVEPLOTS Inspect actual snapshots observed during viewer playback.
-    properties (SetAccess = private)
+    %ASSEMBLYLIVEPLOTS One lazily drawn dashboard per playback or preview.
+    properties (SetAccess=private)
         Figure = []
+        Layout = []
+        Index = 1
     end
-
-    properties (Access = private)
-        Tabs = []
-        Overview = []
-        Racks = []
-        OverviewLayout = []
-        RackLayout = []
-        ChartAxes = []
-        Series = []
-        History = zeros(2048,11)
-        SampleCount = 0
-        Dirty = true
-        LastPaint = []
+    properties (Access=private)
+        Experiment
+        Config
+        Known
+        Name
+        Menu
+        Panel
+        Note
+        Table
+        Grid
+        Ax
+        Lines
+        LastPaint
+        LastKey = []
+        Exporting = false
+        Switching = false
+        CompareButton
     end
-
+    properties (Constant,Access=private)
+        Labels=["Live   /   Production & WIP","Live   /   Racks","Experiment   /   Replications", ...
+            "Live   /   Stations","Input   /   Processing","Input   /   Failures","Input   /   Repairs", ...
+            "Input   /   Components","Experiment   /   Compare","Saved   /   Welch warm-up", ...
+            "Saved   /   Baseline & Banks","Saved   /   Status & Table 6","Saved   /   64 policies & Table 7", ...
+            "Saved   /   S2 gain & WIP","Saved   /   S2 station status","Saved   /   S2 Welch"]
+        Files=["production","racks","replications","status","processing","failure","repair","parts", ...
+            "paired","welch","baseline","table6","table7","audit","audit_status","audit_welch"]
+    end
     methods
-        function obj = AssemblyLivePlots(openWindow)
-            arguments
-                openWindow (1,1) logical = true
+        function obj=AssemblyLivePlots(experiment,cfg,slot,known)
+            if nargin<4, known=true; end
+            obj.Known=known;
+            obj.Config=cfg;
+            obj.Experiment=experiment;
+            if isempty(experiment)
+                [~,label]=assemblyScenario(slot);
+                obj.Name=extractBefore(label,"   |");
+            else
+                obj.Name=experiment.Name;
             end
-            if openWindow
-                obj.show();
-            end
+            if ~known, obj.Name="Trace without metadata"; end
         end
 
-        function update(obj,time,snapshot)
-            arguments
-                obj (1,1) AssemblyLivePlots
-                time (1,1) double {mustBeFinite,mustBeNonnegative}
-                snapshot (1,:) double
+        function show(obj,index)
+            if nargin<2, index=obj.Index; end
+            if isempty(obj.Figure) || ~isgraphics(obj.Figure)
+                obj.build();
             end
-            if numel(snapshot) < 27
-                error('Assembly:PlotSnapshot','The chart requires an assembly snapshot.');
-            end
-            rackCounts = snapshot(2:7);
-            active = nnz(snapshot(22:27));
-            queued = sum(rackCounts(2:6));
-            sample = [time,snapshot(1),active+queued,queued,active,rackCounts];
-            if obj.SampleCount > 0 && time < obj.History(obj.SampleCount,1)
-                obj.reset();
-            end
-            isNewTime = obj.SampleCount == 0 || time > obj.History(obj.SampleCount,1);
-            if isNewTime
-                obj.SampleCount = obj.SampleCount + 1;
-                if obj.SampleCount > size(obj.History,1)
-                    obj.History(end+2048,11) = 0;
-                end
-            end
-            if isNewTime || ~isequal(obj.History(obj.SampleCount,:),sample)
-                obj.History(obj.SampleCount,:) = sample;
-                obj.Dirty = true;
-            end
-            obj.paint(false);
-        end
-
-        function reset(obj)
-            obj.SampleCount = 0;
-            obj.Dirty = true;
-            if obj.hasWindow()
-                set(obj.ChartAxes,'XLimMode','auto');
-                obj.paint(true);
-            end
-        end
-
-        function show(obj)
-            if ~obj.hasWindow()
-                obj.buildWindow();
-            end
-            obj.Figure.Visible = 'on';
-            obj.paint(true);
+            if obj.Exporting, return; end
+            obj.select(index);
+            obj.Figure.Visible='on';
             figure(obj.Figure);
         end
 
         function close(obj)
-            if obj.hasWindow()
-                obj.Figure.Visible = 'off';
-            end
+            if ~isempty(obj.Figure) && isgraphics(obj.Figure), delete(obj.Figure); end
+            obj.Figure=[];
         end
-
         function delete(obj)
-            if obj.hasWindow()
-                delete(obj.Figure);
+            obj.close();
+        end
+        function reset(obj)
+            obj.LastKey=[];
+            obj.LastPaint=[];
+            obj.update();
+        end
+        function update(obj)
+            if obj.Switching || obj.Exporting || isempty(obj.Experiment) || isempty(obj.Figure) || ~isgraphics(obj.Figure) ...
+                    || obj.Figure.WindowState=="minimized" || obj.Figure.Visible=="off" || obj.Index>=10, return; end
+            if ~isempty(obj.LastPaint) && toc(obj.LastPaint)<.4, return; end
+            try
+                obj.paint(false);
+            catch err
+                disp(getReport(err,'extended'));
+                if ~isempty(obj.Figure) && isgraphics(obj.Figure), obj.Note.Text=err.message; end
             end
         end
 
-        function target = exportPng(obj,target)
-            %EXPORTPNG Save the currently selected tab and its displayed scale.
-            arguments
-                obj (1,1) AssemblyLivePlots
-                target (1,1) string = ""
+        function files=exportCharts(obj,allCharts)
+            if obj.Exporting, files=[]; return; end
+            obj.Exporting=true;
+            initial=obj.Index;
+            guard=onCleanup(@()obj.finish(initial));
+            if isempty(obj.Experiment)
+                dest=fullfile(assemblyProjectRoot(),'outputs','live_demo',"preview_"+string(datetime('now','Format','yyyyMMdd_HHmmss_SSS')));
+                stem="P"+obj.Config.policy;
+            else
+                obj.Experiment.export();
+                dest=obj.Experiment.Folder;
+                stem=obj.Experiment.stem()+"_id"+obj.Experiment.ID;
             end
-            if ~obj.hasWindow()
-                obj.buildWindow();
-            end
-            if strlength(target) == 0
-                directory = fullfile(assemblyProjectRoot(),'img');
-                stamp = string(datetime('now','Format','yyyyMMdd_HHmmss_SSS'));
-                suggested = fullfile(directory,"assembly_live_"+stamp+".png");
-                [filename,folder] = uiputfile({'*.png','PNG image'}, ...
-                    'Save displayed chart',char(suggested));
-                if isequal(filename,0)
-                    target = "";
-                    return
+            files=strings(0,1);
+            indices=initial;
+            if allCharts, indices=obj.Menu.ItemsData; end
+            for i=indices
+                if isempty(obj.Figure) || ~isgraphics(obj.Figure), break; end
+                obj.select(i);
+                if isempty(obj.Layout) || ~isgraphics(obj.Layout), continue; end
+                sub="live";
+                if i>=10, sub="output_analysis";
+                elseif i==9, sub="comparisons";
+                elseif i>=5, sub="input_analysis";
+                elseif i==3, sub="replications";
                 end
-                target = string(fullfile(folder,filename));
+                folder=fullfile(dest,sub);
+                if ~isfolder(folder), mkdir(folder); end
+                path=fullfile(folder,stem+"_"+obj.Files(i)+".png");
+                drawnow limitrate nocallbacks
+                exportgraphics(obj.Layout,path,'Resolution',150,'BackgroundColor','white','Padding',16);
+                files(end+1)=path; %#ok<AGROW>
+                drawnow
             end
-            obj.paint(true);
-            layout = obj.OverviewLayout;
-            if obj.Tabs.SelectedTab == obj.Racks
-                layout = obj.RackLayout;
+            if obj.Known
+                folder=fullfile(dest,'input_analysis');
+                if ~isfolder(folder), mkdir(folder); end
+                [spec,samples,diag]=assemblyInputData(obj.Config,1000,13520);
+                writetable(spec,fullfile(folder,stem+"_parameters.csv"));
+                writetable(samples,fullfile(folder,stem+"_synthetic.csv"));
+                writetable(diag,fullfile(folder,stem+"_diagnostics.csv"));
+                if ~isempty(obj.Experiment)
+                    [~,~,d]=obj.Experiment.Playback.history();
+                    writetable(array2table(d,'VariableNames',{'Time_s','Kind','Station','Draw_s'}),fullfile(folder,stem+"_observed.csv"));
+                end
             end
-            exportgraphics(layout,target,'Resolution',180,'BackgroundColor','white','Padding',14);
+            clear guard
+            if ~isempty(obj.Figure) && isgraphics(obj.Figure)
+                obj.Note.Text=sprintf('%d chart(s) saved · %s',numel(files),dest);
+            end
         end
     end
-
-    methods (Access = private)
-        function value = hasWindow(obj)
-            value = ~isempty(obj.Figure) && isgraphics(obj.Figure);
+    methods (Access=private)
+        function build(obj)
+            tag='AssemblyDashboard';
+            ids=1:16;
+            if isempty(obj.Experiment)
+                tag='AssemblyPreview'; ids=[5:8 10:16];
+            elseif obj.Experiment.Playback.Mode=="replay"
+                ids=[1 2 4:8 10:16];
+                if ~obj.Known, ids=[1 2 10:16]; end
+            end
+            obj.Figure=uifigure('Name','Gizmo | Analysis','Position',[245 125 1110 700], ...
+                'Visible','off','Tag',tag,'CloseRequestFcn',@(~,~)obj.close());
+            theme(obj.Figure,'light');
+            obj.Grid=uigridlayout(obj.Figure,[4 1],'RowHeight',{40,'1x',0,31},'RowSpacing',5);
+            header=uigridlayout(obj.Grid,[1 5],'ColumnWidth',{'1x',270,145,125,106},'Padding',[0 0 0 0]);
+            uilabel(header,'Text',obj.Name,'FontWeight','bold','FontSize',15);
+            obj.Menu=uidropdown(header,'Items',obj.Labels(ids),'ItemsData',ids,'Tag','AssemblyChart', ...
+                'ValueChangedFcn',@(h,~)obj.select(h.Value));
+            obj.CompareButton=uibutton(header,'Text','Choose reference','Tag','AssemblyReference', ...
+                'ButtonPushedFcn',@(~,~)obj.reference());
+            uibutton(header,'Text','Export current','Tag','AssemblyExportChart','ButtonPushedFcn',@(~,~)obj.exportCharts(false));
+            uibutton(header,'Text','Export all','Tag','AssemblyExportAll','ButtonPushedFcn',@(~,~)obj.exportCharts(true));
+            obj.Panel=uipanel(obj.Grid,'BorderType','none');
+            obj.Table=uitable(obj.Grid,'Tag','AssemblyData','RowName',{},'Visible','off');
+            obj.Note=uilabel(obj.Grid,'Tag','AssemblySource','WordWrap','on');
         end
 
-        function buildWindow(obj)
-            background = [0.95 0.97 0.98];
-            ink = [0.11 0.20 0.26];
-            teal = [0.04 0.45 0.43];
-            blue = [0.20 0.40 0.68];
-            amber = [0.69 0.37 0.12];
-            obj.Figure = figure('Name','Assembly live charts','NumberTitle','off', ...
-                'Color',background,'Position',[110 110 940 665],'Visible','off', ...
-                'MenuBar','none','ToolBar','none','WindowStyle','normal', ...
-                'CloseRequestFcn',@(~,~)obj.close());
-            theme(obj.Figure,'light');
-            uicontrol(obj.Figure,'Style','text','Units','normalized', ...
-                'Position',[0.04 0.924 0.55 0.052],'String','Assembly live charts', ...
-                'FontName','Segoe UI','FontSize',19,'FontWeight','bold', ...
-                'HorizontalAlignment','left','BackgroundColor',background,'ForegroundColor',ink);
-            uicontrol(obj.Figure,'Style','pushbutton','Units','normalized', ...
-                'Position',[0.80 0.929 0.16 0.04],'String','Save chart as PNG', ...
-                'FontName','Segoe UI','FontSize',10,'Callback',@(~,~)obj.exportPng());
-            obj.Tabs = uitabgroup(obj.Figure,'Units','normalized','Position',[0.03 0.035 0.94 0.875]);
-            obj.Overview = uitab(obj.Tabs,'Title','Output and WIP','BackgroundColor','white');
-            obj.Racks = uitab(obj.Tabs,'Title','Rack occupancy','BackgroundColor','white');
-            obj.OverviewLayout = tiledlayout(obj.Overview,2,1,'TileSpacing','compact','Padding','compact');
-            title(obj.OverviewLayout,'Output and work in process','FontWeight','bold','Color',ink);
-            subtitle(obj.OverviewLayout,'Playback frame samples. Lines connect observed samples as a visual guide.');
-            xlabel(obj.OverviewLayout,'Simulated time (min)');
-            obj.ChartAxes = gobjects(8,1);
-            obj.Series = gobjects(10,1);
-
-            output = nexttile(obj.OverviewLayout);
-            obj.ChartAxes(1) = output;
-            obj.styleAxis(output,ink);
-            title(output,'Completed Gizmos');
-            ylabel(output,'Cumulative count');
-            ylim(output,[0 Inf]);
-            obj.Series(1) = obj.makeSeries(output,teal,'Completed');
-
-            wip = nexttile(obj.OverviewLayout);
-            obj.ChartAxes(2) = wip;
-            obj.styleAxis(wip,ink);
-            title(wip,'Work in process');
-            ylabel(wip,'Gizmos');
-            ylim(wip,[0 Inf]);
-            obj.Series(2) = obj.makeSeries(wip,teal,'Total WIP');
-            obj.Series(3) = obj.makeSeries(wip,amber,'In racks R2 to R6');
-            obj.Series(4) = obj.makeSeries(wip,blue,'At stations');
-            set(obj.Series(3:4),'LineStyle','--');
-            legend(wip,obj.Series(2:4),'Location','northwest','Orientation','horizontal','Box','off');
-
-            obj.RackLayout = tiledlayout(obj.Racks,2,3,'TileSpacing','compact','Padding','compact');
-            title(obj.RackLayout,'Input racks before each station','FontWeight','bold','Color',ink);
-            subtitle(obj.RackLayout,'Playback frame samples. R1 is the feed supply and is excluded from WIP.');
-            xlabel(obj.RackLayout,'Simulated time (min)');
-            ylabel(obj.RackLayout,'Gizmos in rack');
-            for s = 1:6
-                axisHandle = nexttile(obj.RackLayout);
-                obj.ChartAxes(s+2) = axisHandle;
-                obj.styleAxis(axisHandle,ink);
-                title(axisHandle,sprintf('R%d before S%d',s,s));
-                axisHandle.YLim = [-0.14 4.3];
-                axisHandle.YTick = 0:4;
-                color = teal;
-                if s == 1
-                    color = blue;
-                end
-                obj.Series(s+4) = obj.makeSeries(axisHandle,color,sprintf('Rack R%d',s));
+        function reference(obj)
+            [name,folder]=uigetfile('*.mat','Select completed configuration MAT', ...
+                fullfile(assemblyProjectRoot(),'outputs','live_demo',filesep));
+            if isequal(name,0), return; end
+            try
+                obj.Experiment.selectReference(fullfile(folder,name));
+                obj.select(9);
+            catch err
+                obj.Note.Text=err.message;
             end
-            obj.Dirty = true;
+        end
+
+        function finish(obj,i)
+            obj.Exporting=false;
+            if ~isempty(obj.Figure) && isgraphics(obj.Figure), obj.select(i); end
+        end
+
+        function endSwitch(obj)
+            obj.Switching=false;
+        end
+
+        function select(obj,i)
+            if obj.Switching, return; end
+            obj.Switching=true;
+            guard=onCleanup(@()obj.endSwitch());
+            if ~ismember(i,obj.Menu.ItemsData), i=obj.Menu.ItemsData(1); end
+            obj.Index=i;
+            obj.Menu.Value=i;
+            obj.LastKey=[];
+            obj.Note.Text='';
+            obj.CompareButton.Enable=ismember(9,obj.Menu.ItemsData);
+            obj.Grid.RowHeight={40,'1x',0,31};
+            obj.Table.Visible='off';
+            delete(obj.Panel.Children);
+            obj.Layout=[];
+            obj.Ax=[];
+            obj.Lines=[];
+            try
+                if i>=10
+                    obj.Note.Text='SAVED ANALYSIS  ·  Archived project runs and published Banks references. No simulations launched.';
+                    obj.Layout=assemblySavedChart(obj.Panel,i);
+                elseif i>=5 && i<=8
+                    [obj.Layout,obj.Lines]=assemblyInputChart(obj.Panel,obj.Config,i,obj.Name);
+                    obj.Note.Text='Configured values · Synthetic stream independent of SimEvents. Constant inputs require no random draw.';
+                end
+                obj.paint(true);
+            catch err
+                obj.Note.Text=err.message;
+                disp(getReport(err,'extended'));
+                obj.Layout=[];
+            end
         end
 
         function paint(obj,force)
-            if ~obj.hasWindow() || (~force && (~obj.Dirty || obj.Figure.Visible == "off"))
+            e=obj.Experiment;
+            i=obj.Index;
+            if isempty(e) || i>=10 || i==8, return; end
+            p=e.Playback;
+            key=[e.ID height(e.Runs)];
+            if ~ismember(i,[3 9]), key(end+1)=p.Time; end
+            if ~force && isequal(obj.LastKey,key), return; end
+            obj.LastKey=key;
+            obj.LastPaint=tic;
+            if i==3 || i==9
+                obj.statistics();
                 return
             end
-            if ~force && ~isempty(obj.LastPaint) && toc(obj.LastPaint) < 0.16
+            [t,x,d]=p.history();
+            if i>=5
+                if p.Mode=="replay", return; end
+                divisor=1+59*(i>5);
+                for s=1:6
+                    if ~isgraphics(obj.Lines(s)), continue; end
+                    draws=d(d(:,2)==i-4 & d(:,3)==s,4)/divisor;
+                    set(obj.Lines(s),'XData',draws,'YData',zeros(size(draws)));
+                end
+                obj.Note.Text=sprintf('LIVE  ·  ID %d  ·  %d observed draws in this family through %.2f s. Red ticks mark actual random values.',e.ID,nnz(d(:,2)==i-4),p.Time);
                 return
             end
-            minutes = obj.History(1:obj.SampleCount,1)/60;
-            for k = 1:numel(obj.Series)
-                set(obj.Series(k),'XData',minutes,'YData',obj.History(1:obj.SampleCount,k+1));
+            source=upper(p.Mode)+"   /   "+obj.Name;
+            if obj.Known, source=source+"   ·   ID "+e.ID; end
+            if isempty(obj.Layout)
+                obj.makeLive(i);
             end
-            obj.Dirty = false;
-            obj.LastPaint = tic;
-            drawnow limitrate nocallbacks
+            if obj.Known && t(1)==0
+                m=assemblyMetrics(t,x,obj.Config,p.Time);
+            else
+                m.Queued=sum(x(:,3:7),2);
+                m.Active=sum(x(:,22:27)>0,2);
+                m.Wip=m.Queued+m.Active;
+                m.Peaks=max(x(:,2:7),[],1);
+                m.Shares=nan(6);
+                m.MeanWip=NaN;
+            end
+            title(obj.Layout,source);
+            sample=unique([1:ceil(numel(t)/4000):numel(t),numel(t)]);
+            minutes=[t(sample);p.Time]/60;
+            if i==1
+                values=[x(:,[1 21]) m.Wip m.Queued m.Active];
+                for k=1:5
+                    set(obj.Lines(k),'XData',minutes,'YData',values([sample end],k));
+                end
+                elapsed=[t(sample);p.Time]-obj.Config.warmup;
+                rate=values([sample end],2)*obj.Config.shiftTime./max(elapsed,eps);
+                rate(elapsed<=0 | ~obj.Known)=NaN;
+                set(obj.Lines(6),'XData',minutes,'YData',rate);
+                text="Warm-up";
+                if ~obj.Known, text="Rate unavailable without cfg";
+                elseif elapsed(end)>0, text=compose("Observation · %.1f Gizmos/shift · mean WIP %.2f",rate(end),m.MeanWip); end
+                obj.Note.Text=text+compose("   |   %.1f s",p.Time);
+                if p.Mode=="live"
+                    obj.Note.Text=string(obj.Note.Text)+compose("   ·   %d/%d runs complete",height(e.Runs),e.Count);
+                end
+                if p.Time<p.EndTime, obj.Note.Text=string(obj.Note.Text)+"   ·   Provisional rate"; end
+                subtitle(obj.Layout,obj.Note.Text);
+            elseif i==2
+                for k=1:6
+                    set(obj.Lines(k),'XData',minutes,'YData',x([sample end],k+1));
+                    cap=x(end,13+k); n=x(end,k+1);
+                    flag="";
+                    if n==cap, flag="  FULL"; end
+                    title(obj.Ax(k),sprintf('S%d   %d/%d   (%.0f%%)   max %d%s',k,n,cap,100*n/cap,m.Peaks(k),flag));
+                end
+                obj.Note.Text='Dashed lines show capacity. S1 is permanent supply and excluded from WIP. Peaks use all visible events.';
+            else
+                for k=1:6, obj.Lines(k).YData=m.Shares(:,k); end
+                states=["Processing","Blocked","Starved","Repair","Operator wait","Break","Loading","Unloading","Resupply"];
+                obj.Table.Data=table(("S"+(1:6))',states(x(end,8:13))',x(end,65:70)', ...
+                    'VariableNames',{'Station','Current','Failures'});
+                obj.Table.Data=[obj.Table.Data array2table(round(m.Shares,2),'VariableNames', ...
+                    {'Busy_pct','Blocked_pct','Starved_pct','Repair_pct','Wait_pct','Break_pct'})];
+                info="Warm-up · duration shares pending";
+                if isfinite(m.Shares(1))
+                    [v,k]=max(m.Shares(:,1));
+                    info=compose("Highest busy share S%d (%.1f%%) · bottleneck candidate",k,v);
+                end
+                obj.Note.Text=info+"   |   Replenishments A–F "+mat2str(x(end,71:76));
+                subtitle(obj.Layout,obj.Note.Text);
+            end
         end
-    end
 
-    methods (Static, Access = private)
-        function styleAxis(ax,ink)
-            ax.FontName = 'Segoe UI';
-            ax.FontSize = 11;
-            ax.XColor = ink;
-            ax.YColor = ink;
-            ax.GridAlpha = 0.16;
-            ax.GridColor = [0.32 0.44 0.48];
-            ax.TickDir = 'out';
-            ax.Box = 'off';
-            grid(ax,'on');
-            hold(ax,'on');
-            axtoolbar(ax,{'zoomin','zoomout','pan','datacursor','restoreview'});
+        function makeLive(obj,i)
+            if i==1
+                obj.Layout=tiledlayout(obj.Panel,2,2,'Padding','compact','TileSpacing','compact');
+                ax=nexttile(obj.Layout);
+                obj.Lines=gobjects(1,6);
+                hold(ax,'on');
+                for j=1:2, obj.Lines(j)=stairs(ax,NaN,NaN,'LineWidth',1.8); end
+                legend(ax,'Total','After warm-up','Location','northwest');
+                title(ax,'Completed Gizmos'); ylabel(ax,'Count'); xlabel(ax,'Time (min)'); grid(ax,'on');
+                ax=nexttile(obj.Layout);
+                hold(ax,'on');
+                for j=3:5, obj.Lines(j)=stairs(ax,NaN,NaN,'LineWidth',1.6); end
+                legend(ax,'Total','Queued','Active','Location','southoutside','Orientation','horizontal');
+                title(ax,'Work in process'); ylabel(ax,'Gizmos'); xlabel(ax,'Time (min)'); grid(ax,'on');
+                ax=nexttile(obj.Layout,[1 2]);
+                obj.Lines(6)=plot(ax,NaN,NaN,'LineWidth',1.8);
+                if obj.Config.shiftTime==28800 && obj.Known, yline(ax,390,'--','Target 390','LabelVerticalAlignment','bottom'); end
+                title(ax,'Running average throughput since warm-up'); ylabel(ax,'Gizmos / shift'); xlabel(ax,'Time (min)'); grid(ax,'on');
+            elseif i==2
+                obj.Layout=tiledlayout(obj.Panel,2,3,'Padding','compact','TileSpacing','compact');
+                obj.Ax=gobjects(1,6); obj.Lines=gobjects(1,6);
+                for j=1:6
+                    ax=nexttile(obj.Layout);
+                    obj.Ax(j)=ax;
+                    cap=obj.Config.capacity(j);
+                    obj.Lines(j)=stairs(ax,NaN,NaN,'LineWidth',1.7);
+                    if j==2, obj.Lines(j).LineWidth=2.6; obj.Lines(j).Color=[.06 .48 .42]; end
+                    yline(ax,cap,'--','Color',[.68 .29 .08]);
+                    ylim(ax,[-.1 cap+.4]); yticks(ax,unique([0:ceil(cap/8):cap cap]));
+                    ylabel(ax,'Gizmos'); xlabel(ax,'Time (min)'); grid(ax,'on');
+                end
+            else
+                obj.Grid.RowHeight={40,'1x',183,31};
+                obj.Table.Visible='on';
+                obj.Layout=tiledlayout(obj.Panel,1,1,'Padding','compact');
+                ax=nexttile(obj.Layout);
+                obj.Lines=barh(ax,zeros(6),'stacked');
+                yticks(ax,1:6); yticklabels(ax,"S"+(1:6)); xlim(ax,[0 100]); xlabel(ax,'Observation time (%)');
+                legend(ax,'Busy','Blocked','Starved','Repair','Operator wait','Break', ...
+                    'Orientation','horizontal','Location','southoutside');
+            end
         end
 
-        function handle = makeSeries(ax,color,name)
-            handle = plot(ax,NaN,NaN,'-','Color',color,'LineWidth',1.2, ...
-                'Marker','.','MarkerSize',8,'DisplayName',name);
-            handle.DataTipTemplate.DataTipRows(1).Label = 'Simulated time (min)';
-            handle.DataTipTemplate.DataTipRows(2).Label = name;
+        function statistics(obj)
+            e=obj.Experiment;
+            runs=e.Runs;
+            if ~isempty(obj.Layout), delete(obj.Layout); obj.Layout=[]; end
+            if isempty(runs)
+                obj.Note.Text='CURRENT EXPERIMENT   /   Waiting for a completed replication.';
+                return
+            end
+            if obj.Index==9 && (isempty(e.Reference) || ~any(ismember(runs.Replication,e.Reference.runs.Replication)))
+                obj.Note.Text='Choose reference → configuration MAT from a finished experiment with matching IDs and assumptions.';
+                return
+            end
+            obj.Grid.RowHeight={40,'1x',145,31};
+            obj.Table.Visible='on';
+            obj.Layout=tiledlayout(obj.Panel,1,2,'Padding','compact');
+            title(obj.Layout,"CURRENT EXPERIMENT   /   "+obj.Name+"   ·   "+e.Config.measurement+" s observed");
+            if obj.Index==3
+                obj.Table.Data=runs;
+                ax=nexttile(obj.Layout);
+                bar(ax,runs.Replication,runs.GizmosPerShift);
+                if e.Config.shiftTime==28800
+                    yline(ax,390,'--','Target 390');
+                    ylim(ax,[0 1.2*max([390;runs.GizmosPerShift])]);
+                end
+                xlabel(ax,'Replication ID'); ylabel(ax,'Gizmos / shift'); title(ax,'Finished runs');
+                ax=nexttile(obj.Layout);
+                plot(ax,runs.Replication,runs.RunningMean,'-o','LineWidth',1.5); hold(ax,'on');
+                errorbar(ax,runs.Replication,runs.RunningMean,runs.HalfWidth,'LineStyle','none');
+                title(ax,'Running mean and 95% CI'); grid(ax,'on');
+                xlim(ax,[runs.Replication(1)-.5 runs.Replication(end)+.5]);
+                if height(runs)<=15, xticks(ax,runs.Replication); end
+                ylim(ax,'padded');
+                xlabel(ax,'Replication ID'); ylabel(ax,'Gizmos / shift');
+                ci=assemblyInterval(runs.GizmosPerShift);
+                note=sprintf('n = %d   ·   Mean %.2f   ·   Range %.2f–%.2f',height(runs),ci(1),runs.Minimum(end),runs.Maximum(end));
+            else
+                c=e.compare();
+                obj.Table.Data=c.Rows;
+                ax=nexttile(obj.Layout);
+                bar(ax,c.Rows.ID,c.Rows.Gain); title(ax,'Matched throughput gain');
+                if all(c.Rows.Gain==0), text(ax,mean(c.Rows.ID),.35,'No change','HorizontalAlignment','center'); end
+                xlabel(ax,'Replication ID'); ylabel(ax,'Gizmos / shift');
+                ax=nexttile(obj.Layout);
+                busy=round(c.Busy,10);
+                bar(ax,busy); xticks(ax,1:6); xticklabels(ax,"S"+(1:6));
+                if all(busy==0), text(ax,3.5,.35,'No change','HorizontalAlignment','center'); end
+                title(ax,'Change in busy share'); ylabel(ax,'Percentage points');
+                ci=c.Gain;
+                note=sprintf('vs. %s   ·   Gain %+.2f (%+.2f%%)   ·   Δ WIP %+.2f',c.Reference,ci(1),c.Percent,c.Wip(1));
+            end
+            if isnan(ci(4))
+                note=string(note)+"   ·   CI needs at least two runs";
+            else
+                note=string(note)+compose("   ·   95%% CI [%.2f, %.2f]",ci(2),ci(3));
+            end
+            obj.Note.Text=note;
+            subtitle(obj.Layout,note);
         end
     end
 end

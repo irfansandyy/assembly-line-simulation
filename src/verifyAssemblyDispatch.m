@@ -1,5 +1,8 @@
-function [priorityTrace, priorityConfig] = verifyAssemblyDispatch()
-%VERIFYASSEMBLYDISPATCH Check contention and breaks through the real S-Function.
+function [priorityTrace, priorityConfig] = verifyAssemblyDispatch(runModel)
+%VERIFYASSEMBLYDISPATCH Check contention and breaks through a model runner.
+arguments
+    runModel (1,1) function_handle = @runAssemblyModel
+end
 cfg = assemblyConfig(1,13519,1);
 cfg.warmup = 0;
 cfg.measurement = 180;
@@ -11,8 +14,8 @@ cfg.breakOffset = 50;
 cfg.breakLength = 40;
 cfg = validateAssemblyConfig(cfg);
 
-legacy = runAssemblyModel(rmfield(cfg,'dispatchPolicy'));
-fifo = runAssemblyModel(cfg);
+legacy = runModel(rmfield(cfg,'dispatchPolicy'));
+fifo = runModel(cfg);
 assert(isequal(legacy.time,fifo.time) && isequal(legacy.signals.values,fifo.signals.values), ...
     'A legacy configuration must use FIFO.');
 assert(isequal(autoStatus(fifo,0),[7 5]),'Equal request times should favor S4.');
@@ -21,7 +24,7 @@ assert(isequal(autoStatus(fifo,90),[7 5]),'FIFO should accept the older S4 load 
 priorityConfig = cfg;
 priorityConfig.dispatchPolicy = "repair-unload-load";
 priorityConfig = validateAssemblyConfig(priorityConfig);
-priorityTrace = runAssemblyModel(priorityConfig);
+priorityTrace = runModel(priorityConfig);
 assert(isequal(autoStatus(priorityTrace,0),[7 5]), ...
     'Equal request times within a class should favor S4.');
 assert(isequal(autoStatus(priorityTrace,90),[5 8]), ...
@@ -34,7 +37,7 @@ fprintf('PASS at 90 s: FIFO loads S4, class priority unloads S5, exclusivity hol
 resume = priorityConfig;
 resume.breakOffset = 53;
 resume = validateAssemblyConfig(resume);
-pausedLoad = runAssemblyModel(resume);
+pausedLoad = runModel(resume);
 assert(isequal(autoStatus(pausedLoad,93),[7 5]) && ...
     isequal(autoStatus(pausedLoad,100),[1 8]), ...
     'The held load must finish its remaining 7 s before the waiting unload.');
@@ -51,10 +54,10 @@ streams{11}.Substream = repair.replication;
 repair.meanFailure(5) = -30/log(rand(streams{11}));
 repair.meanRepair(5) = 20;
 repair.repairSpread(5) = 0;
-repairFifo = runAssemblyModel(repair);
+repairFifo = runModel(repair);
 repair.dispatchPolicy = "repair-unload-load";
 repair = validateAssemblyConfig(repair);
-repairPriority = runAssemblyModel(repair);
+repairPriority = runModel(repair);
 assert(isequal(autoStatus(repairFifo,85),[8 5]) && ...
     isequal(autoStatus(repairPriority,85),[5 4]), ...
     'Repair priority must precede the older unload at break end.');

@@ -1,5 +1,7 @@
 # Analisis input dan output
 
+Penyapuan ulang SimEvents mencocokkan 640 baris replikasi historis. Pada sepuluh pasangan konfirmasi audit, desain awal mencapai 382,78 Gizmo per shift dengan IK 95% 381,45–384,11 dan rak S2 enam slot mencapai 394,03 dengan IK 393,02–395,03. Gain berpasangan 11,25 Gizmo per shift memiliki IK 10,56–11,93. WIP berbobot waktu naik dari 8,57 ke 11,64. Selisih baseline audit terhadap Banks adalah +17,08 Gizmo per shift. [Bukti migrasi](../outputs/simevents_migration/README.md).
+
 ## Analisis input
 
 Bab 9 Banks membedakan pemodelan dari data pengamatan dan pemilihan model ketika data mentah tidak tersedia. Kasus Gizmo sudah menetapkan distribusi. Karena kedua PDF tidak memuat sampel pengamatan lini tersebut, analisis ini menggunakan parameter yang ditetapkan di Tabel 2 sampai 4 dan menunjukkan implikasinya dengan grafik. Sampel yang dibangkitkan bersama grafik adalah data ilustratif dari distribusi yang ditentukan. Data tersebut tidak dapat dipakai untuk menguji apakah lini pabrik riil mengikuti distribusinya.
@@ -7,6 +9,8 @@ Bab 9 Banks membedakan pemodelan dari data pengamatan dan pemilihan model ketika
 Waktu utama stasiun manual memakai distribusi uniform dengan rentang dua detik di kedua sisi nilai nominal. Pemrosesan otomatis, pemuatan, pembongkaran dan pengisian ulang batch memiliki waktu tetap. Umur aktif peralatan sampai gagal bersifat eksponensial, dan waktu perbaikan uniform. Satuan internal simulasi adalah detik. Tabel sumber menyatakan MTTF dan TTR dalam menit, sehingga data tersebut dikalikan 60 di konfigurasi.
 
 ## Diagnostik awal dengan metode Welch
+
+Pada dua skenario audit SimEvents, deviasi WIP menit 120 untuk jendela 11 menit adalah −5,69% dan −5,97%. Jendela 31 dan 61 menit memenuhi kriteria 5%. Angka pada tabel berikut memakai diagnostik preset 1 historis dengan fase kegagalan otomatis saat proses saja.
 
 Prinsip grafik Welch mengikuti *ensemble average* yang dijelaskan Banks pada halaman cetak 435 sampai 438, khususnya Contoh 14 dan Persamaan 21 pada halaman 436. Dua puluh replikasi diagnostik baseline dimulai dari kondisi awal yang sama dan memakai substream independen dengan seed 470019. Setiap replikasi diamati selama satu shift tanpa menghapus data awal. Observasi berukuran 60 detik mencakup jumlah selesai per interval dan WIP rata-rata berbobot waktu. WIP meliputi Gizmo yang berada di S1 sampai S6 dan rak S2 sampai S6. Stok sumber yang selalu tersedia dikeluarkan dari WIP.
 
@@ -32,7 +36,7 @@ Baseline pada Simulink menghasilkan 387,03 Gizmo per shift dengan interval 95 pe
 
 Pada konfigurasi dengan dua operator dan kapasitas rak 3, 3, 2, 2, dan 2 untuk S2 sampai S6, throughput adalah 398,36 per shift. Kenaikan berpasangan dari baseline adalah 11,33 dengan interval 11,00 sampai 11,66. Buku melaporkan kenaikan 29,7 untuk konfigurasi ini di Tabel 7. Antrean operator, fase yang menghitung TTF, serta perlakuan terhadap Gizmo saat perbaikan adalah detail yang memengaruhi perbandingan. Kontribusi masing-masing terhadap selisih belum diisolasi. Hasil menggambarkan implementasi yang didokumentasikan dalam [penjelasan model](model_and_code.md).
 
-Data eksperimen berasal dari 640 run Simulink yang telah disimpan. Replikasi baseline pertama dijalankan ulang setelah perapian kode, dengan hasil identik untuk seluruh waktu kejadian dan 76 kolom metrik historis. Perluasan jejak menambahkan ID produk di rak untuk animasi.
+Ringkasan historis memakai 640 replikasi tersimpan. Pemeriksaan migrasi mencocokkan jejak baseline pertama pada seluruh 106.257 waktu dan snapshot dengan 100 kolom, termasuk posisi ID di rak.
 
 ## Berkas plot dan data
 

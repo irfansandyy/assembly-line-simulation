@@ -15,12 +15,13 @@ Aliran fisik adalah S1 perakitan awal → S2 perakitan manual → S3 perakitan m
 ```mermaid
 flowchart LR
     C["assemblyConfig / editor parameter"] --> M["assembly_line.slx / Model Workspace cfg"]
-    M --> S["assemblySFunction"]
-    S <--> E["assemblyEngine / kalender kejadian"]
-    S --> L["assemblyLog / waktu dan snapshot"]
-    S --> D["Selector dan Display"]
-    C --> P["AssemblyPlayback live"]
-    E --> P
+    M --> S["Stateflow / izin produksi dan operator S4–S5"]
+    S --> E["SimEvents / Entity Server, Queue dan Gate"]
+    E --> K["Pemeriksaan hunian dan urutan ID keluar"]
+    S --> L["Event Logger / waktu dan snapshot"]
+    L --> D["Selector dan Display"]
+    M --> P["AssemblyPlayback live / Simulink.Simulation"]
+    S --> P
     L --> R["AssemblyPlayback replay"]
     P --> W["showAssembly3D / updateAssemblyScene"]
     R --> W
@@ -34,23 +35,35 @@ flowchart LR
 | --- | --- |
 | Launcher dan konfigurasi | [`startAssemblyProject.m`](../startAssemblyProject.m) membuka alat Desktop. `src/assemblyConfig.m` membentuk `cfg`. `editAssemblyParameters.m` memuat preset dan menerapkan masukan ke launcher. `validateAssemblyConfig.m` memeriksa tipe, batas, stok, fase, dan kalender, serta menghitung kembali `stopTime`. |
 | Lokasi berkas | `src/assemblyProjectRoot.m` mengambil root relatif terhadap lokasi kode. Hasil analisis dan replay dibaca dari root tersebut. |
-| Mesin kejadian | `src/assemblyEngine.m` menyimpan stok part, ID produk, rak, fase, status, kepemilikan operator, kalender istirahat, dan aliran acak. `init` menyiapkan keadaan dan `advance` memproses semua kejadian sampai waktu yang diminta. Waktu status dihitung dari durasi keadaan di antara kejadian. |
-| Model dan runner | [`assembly_line.slx`](../assembly_line.slx) menyimpan `cfg` pada Model Workspace. `src/assemblySFunction.m` menjembatani mesin ke model. `buildAssemblyModel.m` membangun berkas `.slx`. `runAssemblyModel.m` memakai `Simulink.SimulationInput` untuk memberi `cfg` per run dan mengembalikan `[trace, output]`. |
+| Penjadwalan dan produksi | SimEvents menjadwalkan bangun chart dan memindahkan entitas melalui server S1–S6, gerbang pelepas, serta rak FIFO S2–S6. Stateflow mempertahankan fase, tenggat, stok komponen, dan alokasi operator. `assemblyNativeEpoch.m` berisi aksi yang dikompilasi oleh chart. `assemblySimEventsRandom.m` memasok variat dengan 18 stream. |
+| Model dan runner | [`assembly_line.slx`](../assembly_line.slx) menyimpan `cfg` pada Model Workspace. `buildAssemblyModel.m` membangun diagram SimEvents dan chart lewat `buildAssemblySimEvents.m`. `runAssemblyModel.m` menyuntikkan `cfg` melalui `Simulink.SimulationInput` dan mengembalikan `[trace, output]`. |
 | Viewer | `src/showAssembly3D.m` menghubungkan `AssemblyPlayback.m`, `createAssemblyScene.m`, `updateAssemblyScene.m`, dan `AssemblyLivePlots.m`. |
 | Eksperimen | `src/runExperiments.m` menjalankan pasangan replikasi. `runWarmupDiagnostics.m` membentuk seri per menit. `analyzeWelchWarmup.m` menghaluskan rata-rata antar-replikasi dan mencatat sensitivitas. |
 | Analisis | `src/runInputAnalysis.m` mengambil `cfg` dan menghasilkan tabel sumber serta sampel ilustratif. `runOutputAnalysis.m` membaca replikasi dan diagnostik yang sudah ada. `showAnalysisPlots.m` membaca CSV ringkasan untuk grafik interaktif. |
-| Pemeriksaan | `scripts/agent_verify_env.m` memeriksa instalasi, path, data pendukung, SATK, serta run 900 detik. `src/verifyAssemblyModel.m` berisi asersi deterministik, penjadwalan, dan kesetaraan playback. `src/verifyAssemblyViewer.m` adalah uji UI dari generasi kontrol sebelumnya. |
+| Pemeriksaan | `scripts/agent_verify_env.m` memeriksa instalasi, path, data pendukung, SATK, serta run 900 detik. `verifyAssemblyModel` dan `verifyAssemblyDispatch` memeriksa fixture. `verifyAssemblyViewer` menggunakan kontrol dan aktor Simulation 3D Viewer. |
 
-### Blok Simulink
+### SimEvents, Stateflow, dan log
 
-`Discrete Event Calendar` adalah Level-2 MATLAB S-Function tanpa port masukan dengan satu vektor keluaran bernama `Assembly Snapshot`. `PostLoadFcn` menambahkan `src/` ke path. Model menggunakan solver `VariableStepDiscrete`, sample time variabel `[-2 0]`, dan `StopTime = cfg.stopTime`. Umumnya hit berikutnya berasal dari kalender kejadian, dengan hit akhir pada `stopTime`. `Event Log` menyimpan vektor ke `out.assemblyLog` dengan format *Structure With Time*. Empat Selector menampilkan kolom 1 pada `Completed Gizmos`, kolom 21 pada `Completed After Warmup`, kolom 2–7 pada `Rack Occupancy`, dan kolom 8–13 pada `Station Status`.
+Chart `Line_Control` memakai transisi temporal untuk menunggu tenggat kerja, perbaikan, kegagalan, jeda, dan akhir run. Chart melepas produk dari hilir ke hulu pada perpindahan serentak, lalu menerbitkan izin muat. SimEvents menahan entitas di server saat rak tujuan penuh dan meneruskan pelepasan begitu slot tersedia. S1 menerima entitas baru ketika chart memulai pemuatan. Chart `Completed` memeriksa urutan ID entitas yang tiba.
+
+Model menggunakan `VariableStepDiscrete` dan `StopTime = cfg.stopTime`. Pesan setelah aksi serentak selesai memicu `Event_Logger`, yang menulis `out.assemblyLog` dengan format *Structure With Time*. Empat indikator di subsistem membaca total selesai (1), selesai terukur (21), isi rak (2–7), dan kode status (8–13). Runner mencocokkan hunian fisik SimEvents dan ID keluar dengan log publik.
+
+| Tanggung jawab sebelumnya | Jalur SimEvents dan Stateflow |
+| --- | --- |
+| `initialize` | Pemicu satu kali pada t = 0 mengaktifkan chart dan menyemai rak hilir dari urutan S6 ke S2. Aksi chart menetapkan fase, stok part, dan stream per stasiun. |
+| `step` dan `schedule` | Transisi `after(Delay,sec)` dijadwalkan oleh SimEvents. Aksi chart menghitung tenggat berikutnya dan memajukan jam kerja, kerusakan, dan perbaikan sampai waktu kejadian. |
+| `finishWork` | Aksi chart mengakhiri fase muat, proses, bongkar, atau pasok dan mempertahankan sisa durasi saat ada interupsi. |
+| `settle` dan `startLoading` | Chart menentukan izin pemindahan, izin pemuatan, dan penugasan operator sampai keadaan pada waktu yang sama stabil. Entity Server dan Entity Queue menjalankan pergerakan dan penyimpanan produk. |
 
 ### Dunia 3D
 
 - `showAssembly3D` membuat `sim3d.World` bernama `Gizmo Assembly Line`. Callback `Output` membaca jam dinding dan memperbarui snapshot, panel, dan grafik. Dunia memakai interval frame 0,05 detik dan pacing 1. Pengali `Speed` menentukan detik model per detik nyata.
-- `AssemblyPlayback` live memakai kalender `assemblyEngine` langsung. Replay memakai `trace.time` dan `trace.signals.values`, memilih keadaan pada atau sebelum waktu yang dipilih, dan menyediakan keadaan berikutnya untuk interpolasi. Replay menerima struct jejak, `Simulink.SimulationOutput`, atau MAT dengan variabel `trace`. Live dapat diulang dengan **Restart**. Replay mendukung pencarian maju dan mundur.
+- `AssemblyPlayback` live melangkahkan simulasi SimEvents melalui `Simulink.Simulation`. Chart menerbitkan snapshot untuk viewer yang terhubung. Replay membaca keadaan pada atau sebelum waktu yang dipilih dan keadaan berikutnya untuk interpolasi. Sumber replay dapat berupa struct, `Simulink.SimulationOutput`, atau MAT yang memuat `trace`. **Restart** mengulang live dan replay mendukung pencarian maju dan mundur.
 - `createAssemblyScene` membuat mesh prosedural untuk lantai, jalur pemindahan, meja, mesin, rak, operator, lampu, perkakas, produk, dan pengiriman. Aktor mencakup `Station1`–`Station6`, `Status1`–`Status6`, `Tool1`–`Tool6`, `Rack1`–`Rack6`, `Gizmo1` dan seterusnya, serta `SharedOperator` pada baseline. Viewpoint `AssemblyOverview` dan `AssemblyClose` menampilkan seluruh lini atau S4/S5. Geometri dibuat saat runtime dari kapasitas dan jumlah operator.
-- `updateAssemblyScene` menetapkan warna status dan posisi aktor dari snapshot. Gerakan antarsnapshot menggambarkan perpindahan. Waktu kejadian, identitas produk, dan kapasitas tetap berasal dari mesin. `AssemblyLivePlots` mencatat sampel pada frame yang ditampilkan. Gunakan jejak kejadian penuh untuk statistik berbobot waktu atau pelaporan eksperimental.
+- `updateAssemblyScene` menetapkan warna status dan posisi aktor dari snapshot. Gerakan antarsnapshot menggambarkan perpindahan. Waktu kejadian, identitas produk, dan kapasitas tetap berasal dari mesin.
+- [Demo interaktif](live_demo_guide.md) memisahkan slot presentasi di `assemblyScenario` dari nomor kebijakan. `AssemblyExperiment` mengelola satu `AssemblyPlayback` dan mengganti substream setelah replikasi tuntas. Perubahan di editor berlaku pada peluncuran berikutnya.
+- `AssemblyLivePlots` membaca riwayat kejadian sampai jam playback. `assemblyMetrics` menghitung WIP dari durasi keadaan sebelumnya dan membaca akumulator status. Pengurangan titik untuk tampilan tidak mengubah hasil. Rekaman angka acak hanya menyalin nilai yang sudah diambil pada sesi live.
+- Ekspor demo masuk ke `outputs/live_demo/`. Gunakan `scripts/testAssemblyDemo.m` dahulu, kemudian `scripts/verifyDemoDesktop.m` untuk menguji pembanding hasil replikasi.
 
 ## Parameter dan konvensi waktu
 
@@ -90,13 +103,13 @@ Kode status `1:9` adalah proses, terhalang, menunggu Gizmo, perbaikan, menunggu 
 | Keperluan | Dependensi |
 | --- | --- |
 | Versi yang diuji | MATLAB R2026a Update 5 di Windows. `winopen` pada launcher adalah jalur Windows untuk membuka folder dokumentasi. |
-| Mesin dan analisis | MATLAB dasar untuk fungsi, `RandStream`, tabel, statistik yang dipakai kode, dan grafik. Model `.slx` serta pengambilan data replikasi membutuhkan Simulink. Model memakai Level-2 MATLAB S-Function dari Simulink. |
+| Simulasi dan analisis | MATLAB, Simulink, SimEvents, dan Stateflow. MATLAB menyediakan `RandStream`, tabel dan grafik untuk analisis. |
 | Viewer 3D | Simulink 3D Animation, lisensi fitur `Virtual_Reality_Toolbox`, serta sesi desktop dan grafis yang dapat menjalankan Simulation 3D Viewer. Aset dibentuk oleh `sim3d.Actor`, `sim3d.World`, dan geometri MATLAB saat run. |
 | Verifikasi agen | MATLAB MCP untuk menjalankan perintah dan Simulink Agentic Toolkit untuk `satk_doctor` serta pemeriksaan struktur. Simulink Test adalah tambahan bila mengerjakan suite dengan skill pengujian tersebut. |
 
 - Model Workspace dapat memuat konfigurasi sementara dari launcher. Periksa model terbuka serta `cfg` sebelum memakai tombol **Run**. Pilih `runAssemblyModel(cfg)` untuk run dengan konfigurasi eksplisit. Pertahankan relasi `stopTime = warmup + measurement` saat menyiapkan demo dengan `validateAssemblyConfig`.
 - `verifyAssemblyModel.m` mencakup produk pertama 316 detik, kelanjutan mesin otomatis saat jeda dengan produk pertama 2.090 detik, konservasi, operator bersama, perbaikan, dan kesetaraan replay. Asersi lebar 100 kolom pada fungsi itu khusus fixture bawaannya. Untuk rak yang lebih besar, gunakan rumus lebar dan batas kapasitas aktual.
-- `verifyAssemblyViewer.m` memakai pencarian kontrol lama berdasarkan `Style` dan properti `Callback`. Viewer sekarang memakai `uifigure`, tag, `ButtonPushedFcn` dan `ValueChangedFcn`. Gunakan langkah viewer di [panduan agen](../AGENTS.md). Berkas `results/verification/` memuat log historis. Helper memeriksa API dan lisensi 3D. Pengujian frame renderer memerlukan viewer berjalan.
+- `verifyAssemblyViewer` memakai tag, `ButtonPushedFcn`, dan `ValueChangedFcn` untuk memeriksa jeda, kecepatan, sudut pandang, restart, dan pencarian waktu. Renderer memerlukan sesi desktop. [Panduan agen](../AGENTS.md).
 - Input distribusi berasal dari parameter yang ditentukan buku. Histogram `runInputAnalysis` berisi sampel sintetis (seed 13520 dan 1.000 draw per kombinasi input stokastik secara default). Validasi distribusi terhadap lini riil memerlukan observasi lapangan.
 - `runOutputAnalysis` mengharapkan kesepuluh ID replikasi untuk tiap konfigurasi 1–64 dan diagnostik Welch. Pemetaan faktor konfigurasi juga dipakai saat merangkum Tabel 7. Jika meneliti kapasitas di luar preset atau memodifikasi aturan, catat konfigurasi dan perubahan faktor yang sebenarnya. Statistik baru memerlukan run ulang yang cocok dengan rancangan tersebut.
 
@@ -104,14 +117,13 @@ Kode status `1:9` adalah proses, terhalang, menunggu Gizmo, perbaikan, menunggu 
 
 | Lokasi | Isi dan penghasil |
 | --- | --- |
-| `results/experiments/replications/replication_01.csv` sampai `replication_64.csv` | Hasil `runExperiments`. Satu baris per replikasi dengan throughput dan persentase enam kelompok status pada enam stasiun. |
-| `results/experiments/baseline_trace.mat` | `trace` dan `cfg` dari konfigurasi 1, seed 13519, replikasi pertama. Dipakai oleh replay launcher. |
+| `results/experiments/` | Arsip pembanding 640 replikasi serta jejak preset 1, seed 13519, substream 1. Launcher dapat memakai jejak ini untuk putar ulang. |
 | `results/diagnostics/warmup_diagnostics.mat` | `runWarmupDiagnostics` menyimpan hitungan selesai dan rata-rata WIP berbobot waktu per menit selama satu shift. Default 20 replikasi dan seed terpisah 470019. |
 | `results/analysis/input/` dan `img/input/` | `runInputAnalysis` menyimpan parameter, part, sampel sintetis, ringkasan diagnostik, catatan sumber, serta histogram proses, TTF, dan TTR. |
 | `results/analysis/output/` dan `img/output/` | `runOutputAnalysis` menyimpan baseline, status stasiun, selisih berpasangan, dan keluaran Welch. Plot mencakup baseline, status stasiun, pasangan konfigurasi, dan warm-up. |
 | `img/assembly_3d_preview.png` | Pratinjau lini 3D yang tersimpan. |
 | `results/verification/` dan `results/archive/` | Log verifikasi lama dan ZIP generasi sebelumnya. Perintah aktif memakai berkas root, `src/`, dan data saat ini. |
-| `outputs/` | PNG beresolusi 150 dpi untuk bukti verifikasi agen. |
+| `outputs/simevents_migration/` | Bukti migrasi, replikasi baru, diagnostik, PNG asli, dan artefak laporan. Verifikasi historis menulis ke `historical/`. Perintah normal `runExperiments` menulis ke `experiments/`. |
 
 Throughput eksperimen adalah jumlah selesai sesudah warm-up dibagi 15 shift. Persentase status memakai 120 jam waktu observasi per stasiun. Interval t 95% dihitung dari 10 ringkasan replikasi. Untuk alternatif, interval 95% dihitung dari 10 selisih pada nomor replikasi yang sama. Analisis Welch menggunakan jendela 11, 31, dan 61 menit untuk throughput dan WIP. Ketiga jendela pada data tersimpan berada dalam toleransi diagnostik 5% pada menit 120 terhadap referensi praistirahat. [Analisis proyek](analysis.md).
 
@@ -134,7 +146,7 @@ Laporan analisis berbahasa Indonesia mengikuti BAB utama di gambar referensi. Su
 | II. Proses Bisnis | Diagram S1–S6, aliran WIP dan part, operator, serta metrik kinerja. |
 | III. Analisis Input | Tabel parameter buku, distribusi, stok dan kalender, sampel ilustratif, serta pemeriksaan siklus dan kapasitas awal. |
 | IV. Model Simulasi | Model kejadian, aturan stasiun, desain replikasi, warm-up, verifikasi, dan status validasi terhadap Banks. |
-| V. Aplikasi yang Digunakan | MATLAB, Simulink, Simulink 3D Animation, langkah menjalankan model, dan lokasi keluaran. |
+| V. Aplikasi yang Digunakan | MATLAB, SimEvents, Stateflow, Simulation 3D Viewer, dan langkah menjalankan model. |
 | VI. Analisis Output | Hasil Banks, hasil upaya replikasi baseline Simulink dan selisihnya, serta hasil skenario perbaikan proyek. Tampilkan estimasi, interval, WIP, dan status stasiun yang relevan. Kaitkan setiap skenario dengan konfigurasi dan run. |
 | VII. Rekomendasi Kebijakan | Pilihan kebijakan berdasarkan bukti simulasi, kebutuhan kapasitas atau operator, dan usulan yang masih memerlukan uji. |
 | VIII. Kesimpulan dan Saran | Ringkasan target, validasi, hasil perbaikan, keterbatasan, dan tindak lanjut. Akhiri dengan daftar pustaka dan lampiran data replikasi serta verifikasi. |

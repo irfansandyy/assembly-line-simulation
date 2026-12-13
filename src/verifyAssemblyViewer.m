@@ -1,52 +1,118 @@
-function verifyAssemblyViewer()
+function verifyAssemblyViewer(options)
 %VERIFYASSEMBLYVIEWER Exercise the real sim3d.World, actors and UI callbacks.
-[world,panel,playback] = showAssembly3D("live",Duration=900,Speed=15);
+arguments
+    options.NativeModel (1,1) string = "assembly_line"
+    options.BaselineTrace (1,1) string = fullfile(assemblyProjectRoot(),'results','experiments','baseline_trace.mat')
+    options.ImprovedTrace (1,1) string = ""
+    options.EvidenceFolder (1,1) string = ""
+end
+cfg = assemblyConfig(1,13519,1);
+cfg.warmup = 0;
+cfg.measurement = 900;
+cfg = validateAssemblyConfig(cfg);
+reference = runAssemblySimEvents(cfg,Model=options.NativeModel);
+[world,panel,playback] = showAssembly3D(cfg,Speed=15,LivePlots=false,NativeModel=options.NativeModel);
 closeLive = onCleanup(@() closePanel(panel,world));
 waitUntil(@() playback.Time >= 10,'Live playback did not advance.');
-pauseButton = findobj(panel,'Style','pushbutton','String','Pause');
-feval(pauseButton.Callback,pauseButton,[]);
+push(panel,'AssemblyPlay');
 heldTime = playback.Time;
 pause(0.35);
 assert(playback.Time == heldTime,'Pause did not hold the model clock.');
+assertFrame(reference,playback);
 
-speed = findobj(panel,'Style','edit');
-speed.String = '1';
-feval(speed.Callback,speed,[]);
-feval(pauseButton.Callback,pauseButton,[]);
+speed = findobj(panel,'Tag','AssemblySpeed');
+speed.Value = 1;
+feval(speed.ValueChangedFcn,speed,[]);
+push(panel,'AssemblyPlay');
 pause(0.75);
 elapsed = playback.Time-heldTime;
 assert(elapsed > 0.1 && elapsed < 2,'The speed control did not switch to the real-time clock.');
-detailButton = findobj(panel,'Style','pushbutton','String','S4 and S5 detail');
-feval(detailButton.Callback,detailButton,[]);
+push(panel,'AssemblyPlay');
+assertFrame(reference,playback);
+push(panel,'AssemblyDetail');
+nextFrame(world);
+push(panel,'AssemblyOverview');
+nextFrame(world);
 assert(isfield(world.Actors,'Station1') && isfield(world.Actors,'Gizmo1'), ...
     'Expected Simulink 3D Animation actors are missing.');
+fprintf('Live at %.8f s, 1x advanced %.4f model seconds, Tool1 [%s] m.\n', ...
+    playback.Time,elapsed,num2str(world.Actors.Tool1.Translation,9));
+push(panel,'AssemblyRestart');
+nextFrame(world);
+assert(playback.Time == 0,'Restart did not reset the native model clock.');
+assertFrame(reference,playback);
 clear closeLive
-fprintf('PASS live sim3d.World, procedural station and Gizmo assets, pause, 1x speed and view control.\n');
+fprintf('PASS live viewer, pause, 1× speed, both viewpoints, restart and agreement with the model trace.\n');
 
-path = fullfile(assemblyProjectRoot(),'results','experiments','baseline_trace.mat');
-[world,panel,playback] = showAssembly3D(path,Speed=20);
+[world,panel,playback] = showAssembly3D(options.BaselineTrace,Speed=20,LivePlots=false);
 closeReplay = onCleanup(@() closePanel(panel,world));
 waitUntil(@() playback.Time > 0,'Replay did not advance.');
-pauseButton = findobj(panel,'Style','pushbutton','String','Pause');
-feval(pauseButton.Callback,pauseButton,[]);
-slider = findobj(panel,'Style','slider');
+push(panel,'AssemblyPlay');
+slider = findobj(panel,'Tag','AssemblyReplaySeek');
 seekTo(slider,16,world);
 position = world.Actors.Tool1.Translation;
 seekTo(slider,18,world);
-assert(norm(world.Actors.Tool1.Translation-position) > 1e-3, ...
+position18 = world.Actors.Tool1.Translation;
+assert(norm(position18-position) > 1e-3, ...
     'Changing event time should move the native S1 tool actor.');
-slider.Value = 900;
-feval(slider.Callback,slider,[]);
+seekTo(slider,16,world);
+assert(isequal(world.Actors.Tool1.Translation,position),'Backward seeking changed the same frame.');
+seekTo(slider,900,world);
 assert(playback.Time == 900 && playback.Snapshot(1) == 7, ...
     'Replay seek must show the baseline state at 900 seconds.');
-fprintf('PASS sim3d.World replay, actor movement, and seek to a verified Simulink state.\n');
+fprintf('PASS replay | Tool1 16 s [%s] m, 18 s [%s] m, 900 s %d completions.\n', ...
+    num2str(position,9),num2str(position18,9),playback.Snapshot(1));
+clear closeReplay
+
+if options.ImprovedTrace ~= ""
+    improved = load(options.ImprovedTrace,'trace');
+    [~,event] = min(abs(improved.trace.time-3833.1759208176));
+    [world,panel,playback] = showAssembly3D(improved.trace,Speed=20,LivePlots=false);
+    closeImproved = onCleanup(@() closePanel(panel,world));
+    push(panel,'AssemblyPlay');
+    % Use the stored double so rounding the printed locator cannot select the
+    % snapshot immediately before the sixth slot fills.
+    seekTo(findobj(panel,'Tag','AssemblyReplaySeek'),improved.trace.time(event),world);
+    position = world.Actors.Gizmo13.Translation;
+    occupancy = playback.Snapshot(3);
+    capacity = playback.Snapshot(15);
+    slotsPerRack = (numel(playback.Snapshot)-76)/6;
+    slotId = playback.Snapshot(76+slotsPerRack+6);
+    fprintf('Six-slot replay at %.17g s | S2 %d/%d | slot 6 ID %d | Gizmo13 [%s] m.\n', ...
+        playback.Time,occupancy,capacity,slotId,num2str(position,12));
+    assert(occupancy==6 && capacity==6 && slotId==54 && ...
+        isequal(round(double(position),3),[-9.27 0.38 1.147]),'The S2 six-slot replay differs.');
+    if options.EvidenceFolder ~= ""
+        if ~isfolder(options.EvidenceFolder), mkdir(options.EvidenceFolder); end
+        writetable(table(playback.Time,occupancy,capacity,slotId,position(1),position(2),position(3), ...
+            'VariableNames',{'TimeSeconds','S2Occupancy','S2Capacity','S2Slot6Id','Xmetres','Ymetres','Zmetres'}), ...
+            fullfile(options.EvidenceFolder,'viewer_s2_translation.csv'),'Delimiter',',');
+        exportapp(panel,fullfile(options.EvidenceFolder,'viewer_s2_controls.png'));
+    end
+end
 end
 
 function seekTo(slider,time,world)
 slider.Value = time;
-feval(slider.Callback,slider,[]);
+feval(slider.ValueChangedFcn,slider,struct('Value',time));
+nextFrame(world);
+end
+
+function nextFrame(world)
 currentFrame = world.SimulationTime;
 waitUntil(@() world.SimulationTime > currentFrame,'The renderer did not draw a replay frame.');
+end
+
+function push(panel,tag)
+button = findobj(panel,'Tag',tag);
+assert(isscalar(button),'Missing control %s.',tag);
+feval(button.ButtonPushedFcn,button,[]);
+end
+
+function assertFrame(trace,playback)
+row = find(trace.time <= playback.Time,1,'last');
+assert(isequal(playback.Snapshot,trace.signals.values(row,:)), ...
+    'Live playback differs from the settled model snapshot at the same time.');
 end
 
 function waitUntil(condition,message)

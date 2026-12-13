@@ -1,12 +1,13 @@
-function [scenarios, pairs, duration] = summarizeGizmoAudit(labels, references, group)
+function [scenarios, pairs, duration] = summarizeGizmoAudit(labels, references, group, options)
 %SUMMARIZEGIZMOAUDIT Form marginal t intervals and CRN-matched gain intervals.
 arguments
     labels (1,:) string {mustBeNonempty}
     references (1,:) string {mustBeNonempty}
     group (1,1) string
+    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','audit_runs')
 end
 assert(numel(labels) == numel(references),'Provide one paired reference for each case.');
-folder = fullfile(assemblyProjectRoot(),'results','gizmo_audit');
+folder = options.DataFolder;
 scenarios = table();
 pairs = table();
 duration = table();
@@ -14,8 +15,8 @@ categories = ["Busy","Blocked","Starved","Repair","WaitingForOperator","Break"];
 for k = 1:numel(labels)
     label = labels(k);
     reference = references(k);
-    run = readtable(fullfile(folder,label+".csv"));
-    base = readtable(fullfile(folder,reference+".csv"));
+    run = readtable(fullfile(folder,label+".csv"),'Delimiter',',','VariableNamingRule','preserve');
+    base = readtable(fullfile(folder,reference+".csv"),'Delimiter',',','VariableNamingRule','preserve');
     saved = load(fullfile(folder,label+"_configs.mat"),'configs','statusSeconds','statusColumns');
     assert(isequal(run.Replication,[saved.configs.replication]') && ...
         all(abs(run{:,saved.statusColumns}-100*saved.statusSeconds./run.ObservationSeconds) < 1e-8,'all'), ...
@@ -61,9 +62,9 @@ for k = 1:numel(labels)
         '| versus %s: %+.3f [%.3f, %.3f] Gizmos/shift in %d pairs\n'], ...
         label,throughput,wip(1),reference,gain(1:3),numel(ids));
 end
-writetable(scenarios,fullfile(folder,group+"_summary.csv"));
-writetable(pairs,fullfile(folder,group+"_paired_gains.csv"));
-writetable(duration,fullfile(folder,group+"_station_durations.csv"));
+writetable(scenarios,fullfile(folder,group+"_summary.csv"),'Delimiter',',');
+writetable(pairs,fullfile(folder,group+"_paired_gains.csv"),'Delimiter',',');
+writetable(duration,fullfile(folder,group+"_station_durations.csv"),'Delimiter',',');
 end
 
 function interval = stats95(values)

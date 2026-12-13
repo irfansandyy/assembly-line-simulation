@@ -1,9 +1,11 @@
-function data = runWarmupDiagnostics(replicationCount,config,destination)
+function data = runWarmupDiagnostics(replicationCount,config,destination,options)
 %RUNWARMUPDIAGNOSTICS Save independent equal-width observations for Welch plots.
 arguments
     replicationCount (1,1) double {mustBeInteger,mustBePositive} = 20
     config (1,1) struct = assemblyConfig(1,470019)
-    destination (1,1) string = fullfile(assemblyProjectRoot(),'results','diagnostics','warmup_diagnostics.mat')
+    destination (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration', ...
+        'diagnostics','warmup_diagnostics.mat')
+    options.RunModel (1,1) function_handle = @runAssemblyModel
 end
 referenceWarmupSeconds = config.warmup;
 config.warmup = 0;
@@ -16,7 +18,7 @@ completedCounts = zeros(numel(timeSeconds), replicationCount);
 meanWip = zeros(size(completedCounts));
 for replication = 1:replicationCount
     config.replication = replication;
-    trace = runAssemblyModel(config);
+    trace = options.RunModel(config);
     [completedCounts(:,replication), meanWip(:,replication)] = ...
         binAssemblyTrace(trace,timeSeconds,intervalSeconds);
 end

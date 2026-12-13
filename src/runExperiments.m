@@ -1,9 +1,11 @@
-function runExperiments(configurations)
+function runExperiments(configurations,options)
 %RUNEXPERIMENTS Run Banks's ten paired replications per configuration.
 arguments
     configurations (1,:) double {mustBeInteger,mustBeInRange(configurations,1,64)} = 1:64
+    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','experiments')
+    options.RunModel (1,1) function_handle = @runAssemblyModel
 end
-folder = fullfile(assemblyProjectRoot(),'results','experiments');
+folder = options.DataFolder;
 replicationFolder = fullfile(folder,'replications');
 if ~isfolder(replicationFolder)
     mkdir(replicationFolder);
@@ -15,7 +17,7 @@ for configuration = unique(configurations,'stable')
     for replication = 1:10
         cfg = assemblyConfig(configuration,13519,replication);
         keepTrace = configuration == 1 && replication == 1;
-        trace = runAssemblyModel(cfg,keepTrace);
+        trace = options.RunModel(cfg,keepTrace);
         final = trace.signals.values(end,:);
         assert(final(20) == cfg.operatorCount && isequal(final(14:19),cfg.capacity), ...
             'Simulink did not use the requested configuration.');
@@ -40,7 +42,7 @@ for configuration = unique(configurations,'stable')
     end
     destination = fullfile(replicationFolder,sprintf('replication_%02d.csv',configuration));
     temporary = [tempname(replicationFolder) '.csv'];
-    writetable(result,temporary);
+    writetable(result,temporary,'Delimiter',',');
     movefile(temporary,destination,'f');
     fprintf('Configuration %02d, ten replications, mean %.2f Gizmos per shift.\n', ...
         configuration,mean(throughput));

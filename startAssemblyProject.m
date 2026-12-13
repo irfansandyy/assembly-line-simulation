@@ -1,77 +1,196 @@
 function startAssemblyProject()
-%STARTASSEMBLYPROJECT Open the simulation and analysis launcher.
-folder = fileparts(mfilename('fullpath'));
-addpath(fullfile(folder,'src'));
-existing = findall(groot,'Type','figure','Tag','AssemblyProjectLauncher');
-if ~isempty(existing)
-    figure(existing(1));
-    return
-end
+%STARTASSEMBLYPROJECT Configure the next experiment without mutating a live run.
+folder=fileparts(mfilename('fullpath'));
+addpath(fullfile(folder,'src'),'-begin');
+existing=findall(groot,'Tag','AssemblyProjectLauncher');
+if ~isempty(existing), figure(existing(1)); return; end
+labels=strings(1,66);
+for i=1:66, [~,labels(i)]=assemblyScenario(i); end
+cfg=assemblyScenario(1);
+win=uifigure('Name','Gizmo | FP-PEMSIM','Position',[80 200 705 568], ...
+    'Tag','AssemblyProjectLauncher','Visible','off');
+theme(win,'light');
+g=uigridlayout(win,[11 1],'Padding',[20 14 20 14], ...
+    'RowHeight',{36,34,32,23,32,72,39,36,36,36,'1x'},'RowSpacing',8,'Scrollable','on');
+uilabel(g,'Text','Gizmo    /    Assembly line','FontSize',23,'FontWeight','bold');
+scenario=uidropdown(g,'Items',labels,'ItemsData',1:66,'Tag','AssemblyScenario', ...
+    'ValueChangedFcn',@loadScenario,'FontSize',14);
+r=row(3);
+mode=uidropdown(r,'Items',{'Quick Demo','Full Experiment','Custom'}, ...
+    'Tag','AssemblyMode','ValueChangedFcn',@duration);
+button(r,'Load preset','LoadPreset',@loadScenario);
+button(r,'Restore all defaults','RestoreDefaults',@defaults);
+r=row(4);
+for name=["Seed","Starting ID","Replications","Speed (×)"], uilabel(r,'Text',name); end
+r=row(4);
+seed=field('DemoSeed',13519);
+first=field('DemoFirstID',1);
+count=field('DemoCount',1);
+speed=field('DemoSpeed',15);
+summary=uilabel(g,'FontSize',13,'Tag','DemoSummary','WordWrap','on');
+r=row(2);
+button(r,'Parameters','DemoParameters',@editParams);
+start=button(r,'Start live 3D','DemoStart',@(~,~)launch(0));
+start.FontWeight='bold';
+r=row(2);
+button(r,'Replay baseline','ReplayBaseline',@(~,~)launch(1));
+button(r,'Replay S2 · 6/6','ReplayImproved',@(~,~)launch(2));
+r=row(3);
+button(r,'Input analysis','DemoInput',@(~,~)preview(5));
+button(r,'Output analysis','DemoOutput',@(~,~)preview(11));
+button(r,'Open Simulink','DemoModel',@openModel);
+r=row(3);
+button(r,'Save preset','DemoSave',@savePreset);
+button(r,'Open preset','DemoLoad',@loadSaved);
+button(r,'Demo guide','DemoGuide',@(~,~)winopen(fullfile(folder,'docs','live_demo_guide.md')));
+note=uilabel(g,'Tag','DemoMessage','WordWrap','on');
+duration();
+win.Visible='on';
 
-config = assemblyConfig();
-config.warmup = 0;
-config.measurement = 900;
-config.stopTime = config.measurement;
-
-window = uifigure('Name','Gizmo Assembly Project','Position',[120 180 500 480], ...
-    'Tag','AssemblyProjectLauncher');
-theme(window,'light');
-layout = uigridlayout(window,[9 1]);
-layout.Padding = [22 22 22 22];
-layout.RowHeight = {34,24,40,40,40,40,40,40,40};
-title = uilabel(layout,'Text','Gizmo Assembly Project','FontSize',23,'FontWeight','bold');
-title.Layout.Row = 1;
-configSummary = uilabel(layout,'FontColor',[.30 .36 .44]);
-updateConfig(config);
-uibutton(layout,'Text','Edit simulation parameters','ButtonPushedFcn',@editParameters);
-uibutton(layout,'Text','Run live in 3D','ButtonPushedFcn',@(~,~) launch('live'));
-uibutton(layout,'Text','Replay the saved baseline in 3D','ButtonPushedFcn',@(~,~) launch('replay'));
-uibutton(layout,'Text','Open the Simulink model','ButtonPushedFcn', ...
-    @openModel);
-uibutton(layout,'Text','View input analysis plots','ButtonPushedFcn', ...
-    @(~,~) showAnalysisPlots('input'));
-uibutton(layout,'Text','View output analysis plots','ButtonPushedFcn', ...
-    @(~,~) showAnalysisPlots('output'));
-uibutton(layout,'Text','Open project documentation','ButtonPushedFcn', ...
-    @(~,~) winopen(fullfile(folder,'docs')));
-
-    function launch(mode)
+    function grid=row(n)
+        grid=uigridlayout(g,[1 n],'Padding',[0 0 0 0]);
+    end
+    function h=button(grid,name,tag,fn)
+        h=uibutton(grid,'Text',name,'Tag',tag,'ButtonPushedFcn',fn);
+    end
+    function h=field(tag,value)
+        h=uieditfield(r,'numeric','Tag',tag,'Value',value,'ValueDisplayFormat','%.12g','ValueChangedFcn',@refresh);
+    end
+    function defaults(varargin)
+        scenario.Value=1;
+        cfg=assemblyScenario(1);
+        first.Value=1;
+        seed.Value=13519;
+        mode.Value='Quick Demo';
+        duration();
+    end
+    function duration(varargin)
+        switch mode.Value
+            case 'Quick Demo'
+                cfg.warmup=0; cfg.measurement=900; count.Value=1; speed.Value=15;
+            case 'Full Experiment'
+                cfg.warmup=7200; cfg.measurement=432000; count.Value=10; speed.Value=5000;
+        end
+        refresh();
+        if strcmp(mode.Value,'Custom'), editParams(); end
+    end
+    function loadScenario(varargin)
+        cfg=assemblyScenario(scenario.Value,cfg);
+        refresh();
+    end
+    function ok=refresh(varargin)
+        ok=false;
         try
-            if strcmp(mode,'live')
-                showAssembly3D(config);
-            else
-                showAssembly3D(fullfile(folder,'results','experiments','baseline_trace.mat'));
-            end
-        catch failure
-            uialert(window,failure.message,'3D Viewer');
+            candidate=cfg;
+            candidate.seed=seed.Value;
+            candidate.replication=first.Value;
+            AssemblyExperiment.validateCount(count.Value,first.Value);
+            validateattributes(speed.Value,{'double'},{'positive','finite'});
+            cfg=validateAssemblyConfig(candidate);
+            base=assemblyScenario(scenario.Value,cfg);
+            kind="Preset";
+            if ~isequaln(base,cfg), kind="Customized"; end
+            summary.Text=sprintf(['%s  ·  P%d   |   S1–S6 %s   |   %d op   |   %s   |   Auto phases %s\n' ...
+                'Seed %d   ·   ID %d–%d   ·   %g×   ·   Shift %g h\nWarm-up %g s   +   Observation %g s   =   %g s'], ...
+                kind,cfg.policy,mat2str(cfg.capacity),cfg.operatorCount,cfg.dispatchPolicy,mat2str(cfg.autoFailurePhases), ...
+                cfg.seed,cfg.replication,cfg.replication+count.Value-1,speed.Value,cfg.shiftTime/3600,cfg.warmup,cfg.measurement,cfg.stopTime);
+            note.Text='Settings apply to the next launch. Live metrics use every settled event.';
+            win.UserData=cfg;
+            ok=true;
+        catch err
+            note.Text=err.message;
+        end
+        start.Enable=ok;
+    end
+    function editParams(varargin)
+        if ~refresh(), return; end
+        editAssemblyParameters(cfg,@apply,scenario.Value);
+    end
+    function apply(value,slot)
+        if ~isvalid(win), return; end
+        cfg=value;
+        scenario.Value=slot;
+        first.Value=cfg.replication;
+        seed.Value=cfg.seed;
+        mode.Value='Custom';
+        refresh();
+    end
+    function savePreset(varargin)
+        if ~refresh(), return; end
+        dest=fullfile(folder,'outputs','live_demo','presets');
+        if ~isfolder(dest), mkdir(dest); end
+        file=fullfile(dest,"preset_"+string(datetime('now','Format','yyyyMMdd_HHmmss_SSS'))+".mat");
+        data=struct('cfg',cfg,'slot',scenario.Value,'speed',speed.Value,'count',count.Value);
+        save(file,'data','cfg');
+        note.Text=file;
+    end
+    function loadSaved(varargin)
+        [f,path]=uigetfile('*.mat','Open preset',fullfile(folder,'outputs','live_demo',filesep));
+        if isequal(f,0), return; end
+        try
+            s=load(fullfile(path,f),'data');
+            c=validateAssemblyConfig(s.data.cfg);
+            AssemblyExperiment.validateCount(s.data.count,c.replication);
+            assemblyScenario(s.data.slot);
+            validateattributes(s.data.speed,{'double'},{'scalar','positive','finite'});
+            speed.Value=s.data.speed;
+            count.Value=s.data.count;
+            apply(c,s.data.slot);
+        catch err
+            note.Text=err.message;
         end
     end
-
-    function editParameters(~,~)
-        editAssemblyParameters(config,@updateConfig);
-    end
-
-    function updateConfig(updatedConfig)
-        config = updatedConfig;
-        configSummary.Text = sprintf('%.4g min run  |  %d automatic operator(s)  |  seed %d', ...
-            config.stopTime/60,config.operatorCount,config.seed);
-    end
-
-    function openModel(~,~)
-        model = 'assembly_line';
+    function launch(whichRun)
+        if ~refresh(), return; end
+        if ~isempty(findall(groot,'Tag','AssemblyControls'))
+            note.Text='Close the current playback controls before starting another world.';
+            return
+        end
+        start.Enable='off';
+        note.Text='Opening Simulation 3D Viewer…';
+        drawnow limitrate nocallbacks
         try
-            load_system(fullfile(folder,[model '.slx']));
-            if ~strcmp(get_param(model,'SimulationStatus'),'stopped')
-                uialert(window,'Stop the Simulink run before applying new parameters.','Simulink');
-                return
+            if whichRun==0
+                showAssembly3D(cfg,Count=count.Value,Slot=scenario.Value,Speed=speed.Value, ...
+                    ApplyNext=@apply,LivePlots=false);
+            else
+                archive=fullfile(folder,'results');
+                migration=fullfile(folder,'outputs','simevents_migration');
+                if whichRun==1
+                    paths=[string(fullfile(migration,'experiments','baseline_trace.mat')), ...
+                        fullfile(archive,'experiments','baseline_trace.mat')];
+                else
+                    file='confirm_improved_first_trace.mat';
+                    paths=[string(fullfile(migration,'audit',file)),fullfile(archive,'gizmo_audit',file)];
+                end
+                assert(any(isfile(paths)),'Replay MAT unavailable.');
+                showAssembly3D(paths(find(isfile(paths),1)),Slot=whichRun,Speed=15, ...
+                    LivePlots=false,Fixture=whichRun==2,ApplyNext=@apply);
             end
-            workspace = get_param(model,'ModelWorkspace');
-            if ~isequal(getVariable(workspace,'cfg'),config)
-                assignin(workspace,'cfg',config);
-            end
+            note.Text='Use Parameters in the viewer to prepare your next experiment.';
+        catch err
+            note.Text=err.message;
+            disp(getReport(err,'extended'));
+        end
+        start.Enable='on';
+    end
+    function preview(index)
+        if ~refresh(), return; end
+        prev=findall(groot,'Tag','AssemblyPreview');
+        delete(prev);
+        plots=AssemblyLivePlots([],cfg,scenario.Value);
+        plots.show(index);
+    end
+    function openModel(~,~)
+        if ~refresh(), return; end
+        try
+            [~,model]=assemblySimEventsInput(cfg);
+            assert(strcmp(get_param(model,'SimulationStatus'),'stopped'),'Stop live simulation first.');
+            workspace=get_param(model,'ModelWorkspace');
+            assignin(workspace,'cfg',cfg);
             open_system(model);
-        catch failure
-            uialert(window,failure.message,'Simulink');
+        catch err
+            note.Text=err.message;
         end
     end
 end
