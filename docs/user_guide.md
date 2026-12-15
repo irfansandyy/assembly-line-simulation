@@ -14,7 +14,7 @@ startAssemblyProject
 | --- | --- |
 | **Start live 3D** | Menjalankan satu atau beberapa replikasi SimEvents beserta viewer. Quick Demo memakai 900 detik. |
 | **Replay baseline** | Memutar jejak baseline 122 jam. |
-| **Replay S2 · 6/6** | Membuka rekaman audit pada saat rak S2 penuh. |
+| **Replay improvement** | Membuka rekaman audit pada saat rak S2, S3 dan S4 penuh. |
 | **Open Simulink** | Menerapkan konfigurasi launcher ke Model Workspace dan membuka diagram. |
 | **Input analysis** | Membuka grafik parameter dan sampel sintetis konfigurasi pilihan. |
 | **Output analysis** | Membuka grafik eksperimen tersimpan dan pembanding Banks. |
@@ -54,14 +54,4 @@ Gunakan `open_system('assembly_line')` dan tombol **Run** untuk menjalankan satu
 
 ## Analisis yang dapat dijalankan ulang
 
-Data dan PNG baru ditulis ke `outputs/simevents_migration/`. Launcher dapat membaca grafik dan jejak pembanding dari arsip proyek. Jalankan perintah berikut untuk membuat data dan analisis baru.
-
-```matlab
-addpath('src')
-runInputAnalysis();
-runWarmupDiagnostics();
-runExperiments();
-runOutputAnalysis();
-```
-
-`runWarmupDiagnostics()` menjalankan 20 replikasi satu shift. `runExperiments(1)` mengulang sepuluh replikasi baseline. `runExperiments()` mengulang 640 replikasi sebelum dirangkum oleh `runOutputAnalysis()`. Gunakan `buildAssemblyModel()` saat model tertutup untuk membangun ulang diagram serta chart dengan Simulink Agentic Toolkit.
+Lihat [analisis dan perintah reproduksi](analysis.md).

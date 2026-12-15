@@ -70,4 +70,4 @@ Model menggunakan 18 aliran acak untuk proses, kegagalan dan perbaikan di enam s
 
 `verifyAssemblyModel()` menjalankan contoh deterministik dengan produk pertama pada detik 316. Contoh istirahat memeriksa S4 tetap memproses dan produk pertama selesai pada detik 2090. Uji lain memeriksa ID unik, kekekalan jumlah produk, batas kapasitas, satu operator bersama, pengisian ulang A sampai F, dan kelanjutan setelah perbaikan. Mode live dan replay mengembalikan keadaan yang sama pada waktu uji. [Log pengujian model](../results/verification/reproducibility.txt).
 
-`verifyAssemblyViewer()` membuka Simulation 3D Viewer untuk memeriksa jeda, kecepatan 1×, dua sudut pandang, restart, serta pencarian waktu pada replay. [Bukti pemeriksaan model dan viewer](../outputs/simevents_migration/README.md).
+`verifyAssemblyViewer()` membuka Simulation 3D Viewer untuk memeriksa jeda, kecepatan 1×, dua sudut pandang, restart, serta pencarian waktu pada replay. Lihat [hasil pengujian](analysis.md).

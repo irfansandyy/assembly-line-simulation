@@ -4,14 +4,14 @@ addpath(fullfile(projectRoot,'src'),'-begin');
 verifyControls(projectRoot);
 
 function verifyControls(root)
-evidence = fullfile(root,'outputs','simevents_migration');
-destination = fullfile(evidence,'production_controls');
+destination = fullfile(root,'outputs','audited','controls');
 if ~isfolder(destination), mkdir(destination); end
-paths = [string(fullfile(evidence,'legacy','baseline_900s.mat')); ...
-    fullfile(root,'results','experiments','baseline_trace.mat'); ...
-    fullfile(root,'results','gizmo_audit','confirm_audited_fifo_first_trace.mat'); ...
-    fullfile(root,'results','gizmo_audit','confirm_improved_first_trace.mat')];
-scenario = ["baseline_900s"; "historical_baseline"; "audit_baseline"; "audit_s2_six"];
+active=fullfile(root,'results','audited');
+paths = [string(fullfile(active,'screening','baseline_trace.mat')); ...
+    fullfile(active,'confirmation','baseline_first_trace.mat'); ...
+    fullfile(active,'confirmation','improvement_first_trace.mat'); ...
+    fullfile(active,'screening','improvement_trace.mat')];
+scenario = ["screening_baseline"; "baseline"; "improvement"; "screening_improvement"];
 for run = 1:numel(paths)
     archive = load(paths(run),'cfg','trace');
     cfg = archive.cfg;

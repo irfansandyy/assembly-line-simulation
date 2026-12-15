@@ -1,0 +1,7 @@
+Part,Station,UnitsPerBatch,ResupplySeconds,Reference
+A,1,15,10,"Banks, Table 3, printed page 521"
+B,1,10,15,"Banks, Table 3, printed page 521"
+C,2,8,20,"Banks, Table 3, printed page 521"
+D,2,14,15,"Banks, Table 3, printed page 521"
+E,3,25,30,"Banks, Table 3, printed page 521"
+F,6,32,30,"Banks, Table 3, printed page 521"

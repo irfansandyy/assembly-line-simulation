@@ -3,8 +3,8 @@ function comparison = exportGizmoAuditCharts(baselineLabel, improvedLabel,option
 arguments
     baselineLabel (1,1) string
     improvedLabel (1,1) string
-    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','audit')
-    options.ImageFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','audit_figures')
+    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'results','audited','confirmation')
+    options.ImageFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','audited','comparison')
 end
 root = assemblyProjectRoot();
 dataFolder = options.DataFolder;
@@ -22,13 +22,11 @@ summary = [baseline; improved];
 finalGain = gain(gain.Scenario == improvedLabel & gain.ComparedWith == baselineLabel,:);
 assert(height(finalGain) == 1,'The confirmed comparison requires paired gains.');
 
-historical = readtable(fullfile(root,'results','gizmo_audit','pre_edit_summary.csv'),Delimiter=",",TextType="string");
-historical = historical(historical.Scenario == "pre_edit_01",:);
-resources = [historical; summary];
-source = ["Banks, baseline"; "Simulink, arsip historis"; "SimEvents, baseline audit"; "SimEvents, perbaikan"];
+resources = summary;
+source = ["Baseline Banks"; "Baseline SimEvents"; "Improvement"];
 book = [365.7 364.5 366.8 1.14];
 throughput = [book; resources{:,["MeanGizmosPerShift","Lower95","Upper95","HalfWidth"]}];
-paired = [NaN(3,4); finalGain{:,["GainGizmosPerShift","Lower95","Upper95","HalfWidth"]}];
+paired = [NaN(2,4); finalGain{:,["GainGizmosPerShift","Lower95","Upper95","HalfWidth"]}];
 slotColumns = "S"+(2:6)+"_Capacity";
 comparison = [table(source,[10;resources.Replications],[1;resources.AutoOperators], ...
     [sum([2 2 2 1 2]); sum(resources{:,slotColumns},2)],[NaN;resources.MeanWipGizmos], ...
@@ -40,15 +38,20 @@ writetable(comparison,fullfile(dataFolder,'three_way_comparison.csv'));
 disp(comparison);
 
 colors = ["#595D68","#25638B","#097966"];
-throughputChart(imageFolder,source,throughput,[colors(1) "#7A728C" colors(2:3)]);
-bookStatus = readtable(fullfile(root,'results','analysis','output','baseline_station_status.csv'), ...
+throughputChart(imageFolder,source,throughput,colors);
+bookStatus = readtable(fullfile(root,'results','audited','analysis','baseline_station_status.csv'), ...
     Delimiter=",",TextType="string");
 bookStatus = bookStatus(isfinite(bookStatus.BookLower95),["Station","Status","BookLower95","BookUpper95"]);
 bookStatus.Status(bookStatus.Status == "Repair") = "Down";
 writetable(bookStatus,fullfile(dataFolder,'banks_table6_intervals.csv'));
 stationChart(imageFolder,duration,bookStatus,summary.Scenario,colors);
-screeningGains = readtable(fullfile(dataFolder,'audited_screening_paired_gains.csv'),Delimiter=",",TextType="string");
-gainChart(imageFolder,[screeningGains(screeningGains.Scenario ~= screeningGains.ComparedWith,:); finalGain]);
+screening=readtable(fullfile(root,'results','audited','analysis','paired_configurations.csv'));
+ids=[2 3 4 8 16 33 44 48];
+gains=table("Konfigurasi "+ids',screening.MeanPairedDifference(ids), ...
+    screening.PairedLower95(ids),screening.PairedUpper95(ids), ...
+    'VariableNames',{'Scenario','GainGizmosPerShift','Lower95','Upper95'});
+gains.Scenario(4)="S2, S3, S4";
+gainChart(imageFolder,gains);
 end
 
 function throughputChart(folder,labels,values,colors)
@@ -120,18 +123,12 @@ cleanup = onCleanup(@() close(fig));
 ax = axes(fig);
 hold(ax,'on');
 xline(ax,0,':','Color','#6B747D','LineWidth',1.5);
-scenarioLabels = ["audited_04","audited_44","audited_priority_01","audited_buffer_s2_4", ...
-    "audited_buffer_s2_5","audited_buffer_s2_6","audited_buffer_s3_4"];
-chartLabels = ["Preset 4 vs baseline audit","Preset 44 vs baseline audit", ...
-    "Prioritas vs FIFO audit","Rak S2 2 ke 4 slot","Rak S2 2 ke 5 slot", ...
-    "Rak S2 2 ke 6 slot","Rak S3 2 ke 4 slot"];
-names = replace(gains.Scenario,scenarioLabels,chartLabels);
-names(end) = "Konfirmasi perbaikan";
+names=gains.Scenario;
 for k = 1:count
     ci = gains{k,["Lower95","Upper95"]};
     center = gains.GainGizmosPerShift(k);
     color = "#25638B";
-    if k == count
+    if k == 4
         color = "#097966";
     end
     y = count+1-k;
@@ -145,7 +142,7 @@ yticklabels(ax,flip(names));
 ylim(ax,[.4 count+.6]);
 xlim(ax,[min(0,min(gains.Lower95))-.6,max(0,max(gains.Upper95))+4.3]);
 xlabel(ax,'Kenaikan Gizmo selesai per shift 8 jam');
-title(ax,'Selisih produksi berpasangan dan interval kepercayaan 95%');
+title(ax,'Penyaringan 1–10  |  Selisih terhadap baseline dan IK 95%');
 styleAxes(ax);
 exportgraphics(fig,fullfile(folder,'kenaikan_berpasangan.png'),'Resolution',150,'Padding',25);
 end

@@ -28,6 +28,7 @@ settings = uigridlayout(runTab,[10 4],'Padding',[18 14 18 14], ...
     'ColumnSpacing',13,'RowSpacing',8);
 addLabel(settings,1,1,'Book preset');
 presetItems = ["1  Baseline",compose("%d",2:64)];
+presetItems(8)="8  Improvement S2, S3, S4";
 preset = uidropdown(settings,'Items',presetItems,'ItemsData',1:64,'Tag','BookPreset');
 place(preset,1,2);
 reset = uibutton(settings,'Text','Load book defaults','ButtonPushedFcn',@loadPreset, ...
@@ -117,7 +118,7 @@ window.Visible = 'on';
 
     function populate(value)
         draft = value;
-        context.Text="Next experiment  ·  Slot "+slot+"  ·  P"+draft.policy+"  ·  Apply leaves any running experiment unchanged.";
+        context.Text="Next experiment  ·  Slot "+slot+"  ·  Apply leaves any running experiment unchanged.";
         preset.Value = value.policy;
         operators.Value = value.operatorCount;
         dispatch.Value = char(value.dispatchPolicy);
@@ -155,7 +156,7 @@ window.Visible = 'on';
     end
 
     function loadPreset(~,~)
-        slot=preset.Value+double(preset.Value>1);
+        slot=assemblyScenarioSlot(preset.Value);
         value=assemblyScenario(slot);
         value.seed=fields.seed.Value;
         value.replication=fields.replication.Value;

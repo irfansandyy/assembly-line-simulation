@@ -9,17 +9,21 @@ end
 
 function testPresets(tc)
 verifyEqual(tc,assemblyScenario(1),assemblyConfig(1));
-a=assemblyConfig(1);
-a.autoFailurePhases=[1 2 3];
-verifyEqual(tc,assemblyScenario(66),a);
-a.capacity(2)=6;
+a=assemblyConfig(8);
 verifyEqual(tc,assemblyScenario(2),a);
-for k=2:64
-    cfg=assemblyScenario(k+1);
+verifyEqual(tc,a.capacity,[4 3 3 3 1 2]);
+verifyEqual(tc,a.autoFailurePhases,[1 2 3]);
+seen=zeros(1,64);
+for slot=1:64
+    cfg=assemblyScenario(slot);
+    k=cfg.policy;
+    seen(slot)=k;
+    verifyEqual(tc,assemblyScenarioSlot(k),slot);
     verifyEqual(tc,cfg,assemblyConfig(k));
     bits=mod(floor((k-1)./2.^(0:5)),2);
     verifyEqual(tc,[cfg.capacity cfg.operatorCount],[4 2 2 2 1 2 1]+[0 bits]);
 end
+verifyEqual(tc,sort(seen),1:64);
 for n=[0 -1 1.1 Inf NaN]
     rejected=false;
     try
@@ -34,9 +38,10 @@ verifyError(tc,@()validateAssemblyConfig(a),'Assembly:InitialBufferExceedsCapaci
 end
 
 function testSeries(tc)
-for slot=[1 66 2]
+for scenario=[1 1 2; 1 101 101]
+    slot=scenario(1);
     cfg=assemblyScenario(slot);
-    if slot~=1, cfg.replication=101; end
+    cfg.replication=scenario(2);
     cfg.warmup=0;
     cfg.measurement=900;
     cfg=validateAssemblyConfig(cfg);
@@ -87,7 +92,7 @@ for slot=[1 66 2]
     assert(e.State=="Complete" && height(e.Runs)==3 && isnan(e.Runs.HalfWidth(1)));
     verifyEqual(tc,e.Runs.RunningMean,cumsum(rates)./(1:3)','AbsTol',1e-9);
     verifyEqual(tc,e.Runs.HalfWidth(3),4.30265272975*std(rates)/sqrt(3),'AbsTol',1e-7);
-    if slot==66
+    if slot==1 && scenario(2)==101
         file=fullfile(e.Folder,'configuration',e.stem()+".mat");
     elseif slot==2
         e.selectReference(file);

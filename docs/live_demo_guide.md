@@ -17,7 +17,7 @@ Tempatkan viewer di kanan dan panel di kiri. Buka **Live dashboard** di depan sa
 
 ## B. Baseline Jerry Banks
 
-1. Klik **Restore all defaults**. Periksa **01 Jerry Banks Baseline**, **Quick Demo**, seed 13519, **Starting ID** 1, **Replications** 1, dan **Speed (×)** 15.
+1. Klik **Restore all defaults**. Periksa **01 Baseline SimEvents**, **Quick Demo**, seed 13519, **Starting ID** 1, **Replications** 1, dan **Speed (×)** 15.
 2. Klik **Parameters**. Di **Run settings** tunjukkan satu operator bersama dan FIFO. Pada **Stations** tunjukkan kapasitas [4 2 2 2 1 2], sebaran waktu proses, serta jam kegagalan otomatis yang menghitung fase proses saja. Di **Components**, tunjukkan ukuran batch dan waktu isi ulang. Klik **Cancel** untuk kembali.
 3. Untuk mengubah parameter, klik **Apply parameters**. Label **Customized** menandai perubahan parameter model. **Load preset** memuat ulang rancangan pilihan sambil mempertahankan seed, ID, horizon, jumlah replikasi dan kecepatan. **Load book defaults** di editor selalu memuat kebijakan buku sesuai **Book preset**. Jangan gunakan itu untuk memulihkan slot 2. **Restore all defaults** mengembalikan seluruh pengaturan ke demo awal.
 4. Klik **Start live 3D**. Jelaskan bahwa Gizmo melewati S1–S6. S1, S2, S3 dan S6 manual. Di S4 dan S5, pemrosesan otomatis dapat berlangsung saat operator melayani stasiun lain. Pilih **S4 and S5 detail** lalu **Line overview**.
@@ -55,36 +55,14 @@ Klik **Input analysis** lalu ganti menu. Batang biru memakai 1.000 sampel sintet
 4. **Parameters · next run** menyiapkan konfigurasi berikutnya di launcher. Tutup panel lama dan klik **Start live 3D** lagi untuk menerapkannya. Mengganti kapasitas atau operator membuat geometri baru.
 5. Pilih **Full Experiment** untuk 10 replikasi dengan warm-up 7.200 detik dan pengamatan 432.000 detik, setara 15 shift delapan jam. Total tiap run 439.200 detik. Pilih **Custom** untuk mengisi durasi lain di editor dalam jam. Atur jumlah, seed, ID dan kecepatan di launcher. Jangan menunggu seri penuh di depan kelas.
 
-## F. Rak S2 enam slot
+## F. Rak S2, S3 dan S4
 
-| Slot presentasi | Arti |
-| --- | --- |
-| 01 | P1 historis, jam kegagalan otomatis hanya saat processing |
-| 02 | Improved Rak S2 Enam Slot, turunan P1, fase otomatis loading, processing, unloading |
-| 03–65 | P2–P64 sesuai urutan asli. Slot 45 memuat P44, kandidat Banks Tabel 7 |
-| 66 | Baseline audit FIFO, fase otomatis sama dengan slot 02, kapasitas S2 tetap 2 |
-
-Pilih **02 Improved Rak S2 Enam Slot** lalu **Parameters → Stations**. Perlihatkan [4 6 2 2 1 2]. Tekan **Cancel**. Klik **Replay S2 · 6/6** untuk langsung menjeda rekaman ID 101 pada 3833,1759208176031 detik. Klik **Live dashboard → Live / Racks**. Slot keenam berisi ID 54. Contoh 900 detik tidak selalu memenuhi rak.
-
-> “Ruang tambahan bisa mengurangi waktu S1 tertahan ketika S2 sibuk. Produksi dapat meningkat, tetapi lebih banyak barang setengah jadi berada di lini.”
-
-Untuk membuat perbandingan sendiri, selesaikan slot **66** terlebih dahulu dengan **Full Experiment**, seed 13519, **Starting ID** 101 dan **Replications** 10. Klik **Export results** dan catat folder. Tutup panel, pilih slot **02** dengan pengaturan yang sama, lalu jalankan. Buka **Replications → Choose reference** dan pilih MAT di subfolder `configuration` slot 66. Menu **Experiment / Compare** menampilkan kandidat dikurangi referensi pada ID yang sama. Lihat perubahan porsi sibuk dalam poin persentase. Perbedaan asumsi antara 01 dan 02 membuat pasangan itu tidak cocok untuk mengisolasi efek kapasitas.
+Pilih **02 Improvement S2, S3, S4**. Periksa kapasitas [4 3 3 3 1 2] dan satu operator bersama. Slot 01 adalah baseline. Slot 03–08 memuat konfigurasi 2–7, sisanya sesuai nomor konfigurasi. Klik **Replay improvement** untuk melihat ketiga rak terisi penuh pada detik 24.933,055 di replikasi 101.
 
 ## G. Hasil eksperimen tersimpan
 
-Klik **Output analysis** dari launcher atau panel. Sumber **SAVED ANALYSIS** berasal dari berkas proyek. Membuka grafik ini tidak menjalankan 640 simulasi.
+Tampilkan grafik 64 konfigurasi untuk penyaringan ID 1–10. Garis 390 menandai target produksi setiap delapan jam. Beralih ke konfirmasi ID 101–110 untuk menjelaskan kenaikan dari 382,78 menjadi 394,39 Gizmo per shift. Tunjukkan penurunan blocking S1 dan starvation S4 serta kenaikan WIP dari 8,57 ke 10,01. Lihat [analisis](analysis.md) untuk interval dan alternatif.
 
-| Menu | Narasi |
-| --- | --- |
-| **Saved / Welch warm-up** | “Dua puluh run independen diringkas per menit. Garis halus memakai jendela 11, 31 dan 61 menit. Garis 120 menit adalah warm-up pilihan buku. Penurunan terjadwal menit 240–270 berasal dari istirahat.” |
-| **Saved / Baseline & Banks** | “Histogram menunjukkan variasi antarreplikasi. Rata-rata proyek historis 387,03 dengan IK 385,33–388,72. Banks melaporkan 365,7 dengan IK 364,5–366,8. Selisih 21,33 masih ada.” |
-| **Saved / Status & Table 6** | “Bandingkan waktu tertahan dan menunggu. Perbaikan aktif di model dan kategori down buku memiliki definisi berbeda.” |
-| **Saved / 64 policies & Table 7** | “Setiap titik menunjukkan perubahan terhadap P1. Warna memisahkan jumlah operator. Panel kanan menunjukkan kandidat dalam publikasi.” |
-| **Saved / S2 gain & WIP** | “Pada sepuluh pasangan ID 101–110, produksi naik 11,25 Gizmo per shift atau 2,94%. IK kenaikan 10,56–11,93. WIP naik sekitar 3,06 Gizmo.” |
-| **Saved / S2 station status** | “Porsi sibuk S1 naik dari sekitar 76,0% ke 78,2%. Baca bersama blocking dan kekurangan pasokan untuk menilai hambatan.” |
-| **Saved / S2 Welch** | “Bandingkan keluaran per jam dan WIP berbobot waktu dari dua skenario. Skala vertikal masing-masing panel menyesuaikan data.” |
-
-Baseline audit 382,78 [381,45–384,11] masih 17,08 di atas Banks. S2 enam slot mencapai 394,03 [393,02–395,03]. Batas bawahnya melampaui target 390 sebesar 3,02. WIP berubah dari 8,57 ke 11,64. Selisih dihitung sebelum pembulatan. Interval berpasangan memakai selisih setiap ID. Rincian asumsi ada di [audit](gizmo_fidelity_audit.md).
 
 ## H. Ekspor dan penutupan
 
@@ -102,19 +80,19 @@ Baseline audit 382,78 [381,45–384,11] masih 17,08 di atas Banks. S2 enam slot 
 | 1:45–2:40 | **Live dashboard**, produksi, WIP, rak dan status |
 | 2:40–3:20 | **Input analysis**, jelaskan tiga sumber data |
 | 3:20–4:00 | **Replications**, jelaskan tiga run dan cara memilih sepuluh |
-| 4:00–4:50 | Tutup panel, tunjukkan slot 02, buka **Replay S2 · 6/6** |
-| 4:50–5:45 | **Output analysis**, Welch, Banks, **S2 gain & WIP** dan target |
+| 4:00–4:50 | Tutup panel, tunjukkan slot 02, buka **Replay improvement** |
+| 4:50–5:45 | **Output analysis**, Welch, Banks, **Gain & WIP** dan target |
 | 5:45–6:00 | **Export current**, sebutkan folder dan tutup panel |
 
 ## Bila ada kendala
 
 - **Launcher tidak terlihat** — Gunakan MATLAB Desktop, cek `pwd`, `which startAssemblyProject -all` dan Alt+Tab. Jalankan helper sebelum membuka viewer.
 - **Lisensi atau model sibuk** — Periksa `ver` dan `get_param('assembly_line','SimulationStatus')`. Tutup panel playback yang masih ada atau hentikan run Anda di Simulink. Jangan membuang model yang belum disimpan.
-- **Renderer lambat** — Tutup jendela 3D sebelumnya, kurangi beban grafik, dan coba **Replay baseline** atau **Replay S2 · 6/6**. Replay melewati komputasi model tetapi tetap memerlukan renderer. Bila renderer sama sekali tidak berfungsi, gunakan **Output analysis** dari launcher, cuplikan native dan grafik yang sudah diekspor.
-- **Data tidak tersedia** — Periksa `outputs/simevents_migration` dan arsip `results`. Dashboard memerlukan replikasi yang sudah selesai untuk statistik dan pasangan yang sesuai untuk perbandingan. Gunakan [indeks bukti](../outputs/live_demo/verification/index.md) saat presentasi.
+- **Renderer lambat** — Tutup jendela 3D sebelumnya, kurangi beban grafik, dan coba **Replay baseline** atau **Replay improvement**. Replay melewati komputasi model tetapi tetap memerlukan renderer. Bila renderer sama sekali tidak berfungsi, gunakan **Output analysis** dari launcher, cuplikan native dan grafik yang sudah diekspor.
+- **Data tidak tersedia** — Periksa folder `results/audited` dan ikuti [reproduksi](analysis.md).
 - **Replay dari Command Window** — Jalankan satu per satu dan tutup panel sebelum membuka yang lain.
 
 ```matlab
-showAssembly3D(fullfile(pwd,'results','experiments','baseline_trace.mat'),Speed=15,LivePlots=false)
-showAssembly3D(fullfile(pwd,'outputs','simevents_migration','audit','confirm_improved_first_trace.mat'),Slot=2,Fixture=true,LivePlots=false)
+showAssembly3D(fullfile(pwd,'results','audited','screening','baseline_trace.mat'),Speed=15,LivePlots=false)
+showAssembly3D(fullfile(pwd,'results','audited','confirmation','improvement_first_trace.mat'),Slot=2,Fixture=true,LivePlots=false)
 ```

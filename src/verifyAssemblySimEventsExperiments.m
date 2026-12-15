@@ -5,37 +5,38 @@ arguments
         "screeningSummary","dispatch","welch"])}
     configurations (1,:) double {mustBeInteger,mustBeInRange(configurations,1,64)} = 1:64
     options.RunModel (1,1) function_handle = @runAssemblySimEvents
-    options.ScreeningCases (1,:) double {mustBeInteger,mustBeInRange(options.ScreeningCases,1,8)} = 1:8
+    options.ScreeningCases (1,:) double {mustBeInteger,mustBeInRange(options.ScreeningCases,1,64)} = 1:64
 end
 root = assemblyProjectRoot();
-evidence = fullfile(root,'outputs','simevents_migration');
-audit = fullfile(root,'results','gizmo_audit');
+evidence = fullfile(root,'outputs','verification','retest');
+audit = fullfile(root,'results','audited');
 baseline = assemblyConfig(1,13519);
-baseline.autoFailurePhases = [1 2 3];
-improved = baseline;
-improved.capacity(2) = 6;
+improved = assemblyConfig(8,13519);
 switch check
     case "historical"
         verifyPresets();
         destination = fullfile(evidence,'historical');
         archive = fullfile(root,'results','experiments','replications');
         for preset = configurations
-            runExperiments(preset,DataFolder=destination,RunModel=options.RunModel);
+            cfg = assemblyConfig(preset);
+            cfg.autoFailurePhases = 2;
+            runs = runGizmoAuditCase("archive",cfg,1:10,DataFolder=destination,RunModel=options.RunModel);
             file = sprintf('replication_%02d.csv',preset);
-            compareCsv(fullfile(destination,'replications',file),fullfile(archive,file), ...
-                ["Configuration","Replication","GizmosPerShift"]);
+            reference = readtable(fullfile(archive,file),'Delimiter',',');
+            actual = assemblyScreeningTable(runs);
+            assert(isequaln(reference,actual(:,reference.Properties.VariableNames)));
             fprintf('PASS ten historical replications matched the archived CSV for preset %d.\n',preset);
         end
     case "confirmation"
-        verifyConfirmation(baseline,improved,fullfile(evidence,'audit'),audit,options.RunModel);
+        verifyConfirmation(baseline,improved,fullfile(evidence,'confirmation'),fullfile(audit,'confirmation'),options.RunModel);
     case "screening"
-        verifyScreening(baseline,fullfile(evidence,'audit'),audit,options.RunModel,options.ScreeningCases);
+        verifyScreening(fullfile(evidence,'screening'),audit,options.RunModel,options.ScreeningCases);
     case "screeningSummary"
-        verifyScreeningSummary(fullfile(evidence,'audit'),audit);
+        verifyScreeningSummary(audit);
     case "dispatch"
-        verifyDispatch(fullfile(evidence,'audit'),audit,options.RunModel);
+        verifyDispatch(fullfile(evidence,'dispatch'),fullfile(root,'results','gizmo_audit'),options.RunModel);
     case "welch"
-        verifyWelch(baseline,improved,fullfile(evidence,'welch'),audit,options.RunModel);
+        verifyWelch(baseline,improved,fullfile(evidence,'welch'),fullfile(audit,'welch'),options.RunModel);
 end
 end
 
@@ -49,7 +50,7 @@ fprintf('PASS all 64 preset mappings.\n');
 end
 
 function verifyConfirmation(base,improved,destination,archive,runModel)
-labels = ["confirm_audited_fifo","confirm_improved"];
+labels = ["baseline","improvement"];
 cases = [base improved];
 for k = 1:numel(labels)
     runGizmoAuditCase(labels(k),cases(k),101:110,SaveFirstTrace=true, ...
@@ -62,7 +63,7 @@ for file = ["confirmation_summary.csv","confirmation_paired_gains.csv","confirma
     compareCsv(fullfile(destination,file),fullfile(archive,file),"Scenario");
 end
 fprintf(['PASS all ten confirmation pairs, matching seed 13519 and substreams 101–110.\n' ...
-    'Audit baseline %.2f [%.2f, %.2f], WIP %.2f; S2 six-slot %.2f [%.2f, %.2f], WIP %.2f.\n' ...
+    'Audit baseline %.2f [%.2f, %.2f], WIP %.2f; Improvement %.2f [%.2f, %.2f], WIP %.2f.\n' ...
     'Paired gain %+.2f [%.2f, %.2f] Gizmo/shift; lower bound is %.2f above 390.\n'], ...
     summary{1,["MeanGizmosPerShift","Lower95","Upper95","MeanWipGizmos"]}, ...
     summary{2,["MeanGizmosPerShift","Lower95","Upper95","MeanWipGizmos"]}, ...
@@ -70,45 +71,54 @@ fprintf(['PASS all ten confirmation pairs, matching seed 13519 and substreams 10
 assert(height(duration)==72 && summary.Lower95(2)>=390 && summary.Upper95(1)<390);
 end
 
-function labels = screeningLabels()
-labels = ["audited_01","audited_04","audited_44","audited_priority_01", ...
-    "audited_buffer_s2_4","audited_buffer_s2_5","audited_buffer_s2_6","audited_buffer_s3_4"];
-end
-
-function verifyScreening(baseline,destination,archive,runModel,indices)
-labels = screeningLabels();
-cases = repmat(baseline,1,numel(labels));
-cases(2:3) = [assemblyConfig(4,13519),assemblyConfig(44,13519)];
-for k = 2:3, cases(k).autoFailurePhases = baseline.autoFailurePhases; end
-cases(4).dispatchPolicy = "repair-unload-load";
-for k = 5:7, cases(k).capacity(2) = k-1; end
-cases(8).capacity(3) = 4;
+function verifyScreening(destination,archive,runModel,indices)
+verifyPresets();
+runExperiments(indices,DataFolder=destination,RunModel=runModel);
 for k = indices
-    runGizmoAuditCase(labels(k),cases(k),1:10,RecordEvents=false, ...
-        DataFolder=destination,RunModel=runModel);
-    compareAuditCase(labels(k),destination,archive);
+    file = fullfile('replications',sprintf('replication_%02d.csv',k));
+    actual = readtable(fullfile(destination,file),'Delimiter',',');
+    saved = readtable(fullfile(archive,'screening',file),'Delimiter',',');
+    assert(isequal(actual.Properties.VariableNames,saved.Properties.VariableNames));
+    assert(isequal(size(actual),size(saved)) && max(abs(actual{:,:}-saved{:,:}),[],'all')<1e-9);
+    fprintf('PASS configuration %d, ten SimEvents replications.\n',k);
 end
-if isequal(indices,1:numel(labels))
-    verifyScreeningSummary(destination,archive);
-end
+verifyScreeningSummary(archive);
 end
 
-function verifyScreeningSummary(destination,archive)
-labels = screeningLabels();
-summarizeGizmoAudit(labels,repmat(labels(1),size(labels)),"audited_screening",DataFolder=destination);
-summarizeGizmoAudit(labels(7),labels(6),"capacity_step_s2",DataFolder=destination);
-for group = ["audited_screening","capacity_step_s2"]
-    for tableName = ["summary","paired_gains","station_durations"]
-        file = group+"_"+tableName+".csv";
-        compareCsv(fullfile(destination,file),fullfile(archive,file),"Scenario");
-    end
+function verifyScreeningSummary(archive)
+verifyPresets();
+allRuns = readtable(fullfile(archive,'analysis','throughput_64.csv'),'Delimiter',',');
+summary = readtable(fullfile(archive,'analysis','paired_configurations.csv'),'Delimiter',',');
+assert(height(allRuns)==640 && isequal(summary.Configuration,(1:64)'));
+critical = sqrt(9*(1/betaincinv(.05,4.5,.5)-1));
+for k = 1:64
+    cfg = assemblyConfig(k);
+    file = fullfile(archive,'screening','replications',sprintf('replication_%02d.csv',k));
+    t = readtable(file,'Delimiter',',');
+    assert(isequaln(t,allRuns(allRuns.Configuration==k,:)) && isequal(t.Replication,(1:10)'));
+    assert(all(t.AutoOperators==cfg.operatorCount & t.Seed==13519 & t.WarmupSeconds==7200 & ...
+        t.ObservationSeconds==432000 & t.ConservationError==0 & t.MeasuredCompleted<=t.Completed));
+    assert(all(t{:,["S1_Capacity","Buffer"+(2:6)]}==cfg.capacity,'all'));
+    assert(all(t{:,"S"+(1:6)+"_Max"}<=cfg.capacity,'all') && all(t{:,"S"+(1:6)+"_Min"}>=0,'all'));
+    assert(max(abs(sum(reshape(t{:,33:end},10,6,6),3)-100),[],'all')<1e-9);
+    x = t.MeasuredCompleted/15;
+    assert(max(abs(x-t.GizmosPerShift))<1e-9);
+    if k==1, reference=x; end
+    m = [x x-reference t.MeanWip];
+    half = critical*std(m)/sqrt(10);
+    s = summary(k,:);
+    assert(max(abs([mean(m) mean(m)-half mean(m)+half]- ...
+        [s.MeanThroughput s.MeanPairedDifference s.MeanWip ...
+         s.ThroughputLower95 s.PairedLower95 s.WipLower95 ...
+         s.ThroughputUpper95 s.PairedUpper95 s.WipUpper95]))<1e-9);
 end
-fprintf('PASS audited screening and priority dispatch on substreams 1–10.\n');
+fprintf('PASS 640 runs with matching occupancy, status, WIP, throughput and paired intervals.\n');
 end
 
 function verifyDispatch(destination,archive,runModel)
 for preset = [1 4]
     cfg = assemblyConfig(preset,13519);
+    cfg.autoFailurePhases = 2;
     cfg.dispatchPolicy = "repair-unload-load";
     label = sprintf('priority_%02d',preset);
     runGizmoAuditCase(string(label),cfg,1:10,RecordEvents=false, ...
@@ -123,9 +133,9 @@ base.seed = 470019;
 improved.seed = 470019;
 cases = [base improved];
 for k = 1:2
-    labels = ["baseline","perbaikan"];
+    labels = ["baseline","improvement"];
     label = labels(k);
-    stem = "welch_"+label;
+    stem = label;
     file = fullfile(destination,stem+".mat");
     data = runWarmupDiagnostics(20,cases(k),file,RunModel=runModel);
     saved = load(fullfile(archive,stem+".mat"));

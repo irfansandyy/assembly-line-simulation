@@ -1,16 +1,30 @@
-function data=assemblySavedAnalysis()
-%ASSEMBLYSAVEDANALYSIS Read historical data, verify the pairing, recompute intervals.
-root=assemblyProjectRoot();
-migration=fullfile(root,'outputs','simevents_migration');
-audit=fullfile(migration,'audit');
-if ~isfile(fullfile(audit,'confirm_improved.csv')), audit=fullfile(root,'results','gizmo_audit'); end
+function data=assemblySavedAnalysis(root)
+%ASSEMBLYSAVEDANALYSIS Read the independent confirmation only.
+if nargin<1, root=assemblyProjectRoot(); end
+audit=fullfile(root,'results','audited','confirmation');
 read=@(p)readtable(p,'TextType','string','Delimiter',',');
-a=read(fullfile(audit,'confirm_audited_fifo.csv'));
-b=read(fullfile(audit,'confirm_improved.csv'));
+a=read(fullfile(audit,'baseline.csv'));
+b=read(fullfile(audit,'improvement.csv'));
 keys=["Seed","Replication","WarmupSeconds","ObservationSeconds","ShiftsObserved"];
 a=sortrows(a,keys);
 b=sortrows(b,keys);
 assert(isequal(a(:,keys),b(:,keys)) && numel(unique(a.Replication))==height(a));
+for k=1:2
+    names=["baseline","improvement"];
+    rows={a,b}; run=rows{k};
+    saved=load(fullfile(audit,names(k)+"_configs.mat"));
+    assert(isequal(run.Replication,(101:110)') && all(run.Seed==13519 & ...
+        run.WarmupSeconds==7200 & run.ObservationSeconds==432000 & run.ShiftsObserved==15 & ...
+        run.ConservationError==0 & run.AutoOperators==1 & abs(run.GizmosPerShift-run.MeasuredCompleted/15)<1e-9));
+    for r=1:10
+        cfg=assemblyScenario(k);
+        cfg.replication=r+100;
+        assert(isequaln(saved.configs(r),cfg) && run.Preset(r)==cfg.policy && ...
+            isequal(run{r,"S"+(1:6)+"_Capacity"},cfg.capacity));
+    end
+    assert(max(abs(run{:,saved.statusColumns}-saved.statusSeconds/4320),[],'all')<1e-8);
+end
+data.Runs={a,b};
 data.ID=a.Replication;
 data.Values=[a.GizmosPerShift b.GizmosPerShift];
 data.Gain=diff(data.Values,1,2);

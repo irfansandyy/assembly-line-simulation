@@ -1,31 +1,27 @@
 function [cfg,label] = assemblyScenario(slot,session)
 %ASSEMBLYSCENARIO Presentation order is independent of book policy bits.
 arguments
-    slot (1,1) double {mustBeInteger,mustBeBetween(slot,1,66)}
+    slot (1,1) double {mustBeInteger,mustBeBetween(slot,1,64)}
     session = []
 end
-policy = slot-1;
-if ismember(slot,[1 2 66]), policy=1; end
+order = [1 8 2:7 9:64];
+policy = order(slot);
 cfg = assemblyConfig(policy,13519,1);
-if slot==2 || slot==66, cfg.autoFailurePhases=[1 2 3]; end
-if slot==2, cfg.capacity(2)=6; end
 if ~isempty(session)
     for field = ["seed","replication","warmup","measurement"]
         cfg.(field)=session.(field);
     end
 end
 cfg=validateAssemblyConfig(cfg);
-switch slot
+switch policy
     case 1
-        name="Jerry Banks Baseline";
-    case 2
-        name="Improved Rak S2 Enam Slot";
-    case 66
-        name="Baseline audit FIFO";
-    case 45
-        name="Banks Table 7";
+        name="Baseline SimEvents";
+    case 8
+        name="Improvement S2, S3, S4";
+    case 44
+        name="Banks Table 7 (row 5)";
     otherwise
-        name="Book";
+        name="Banks "+policy;
 end
-label=string(sprintf('%02d   %s   |   P%d   ·   %s   ·   %d op',slot,name,policy,mat2str(cfg.capacity),cfg.operatorCount));
+label=string(sprintf('%02d   %s   |   %s   ·   %d op',slot,name,mat2str(cfg.capacity),cfg.operatorCount));
 end

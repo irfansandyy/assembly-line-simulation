@@ -27,10 +27,10 @@ classdef AssemblyLivePlots < handle
         Labels=["Live   /   Production & WIP","Live   /   Racks","Experiment   /   Replications", ...
             "Live   /   Stations","Input   /   Processing","Input   /   Failures","Input   /   Repairs", ...
             "Input   /   Components","Experiment   /   Compare","Saved   /   Welch warm-up", ...
-            "Saved   /   Baseline & Banks","Saved   /   Status & Table 6","Saved   /   64 policies & Table 7", ...
-            "Saved   /   S2 gain & WIP","Saved   /   S2 station status","Saved   /   S2 Welch"]
+            "Saved   /   Baseline & Banks","Saved   /   Status & Table 6","Saved   /   64 configurations", ...
+            "Saved   /   Gain & WIP","Saved   /   Station status","Saved   /   Welch comparison"]
         Files=["production","racks","replications","status","processing","failure","repair","parts", ...
-            "paired","welch","baseline","table6","table7","audit","audit_status","audit_welch"]
+            "paired","welch","baseline","table6","throughput_64","audit","audit_status","audit_welch"]
     end
     methods
         function obj=AssemblyLivePlots(experiment,cfg,slot,known)
@@ -89,7 +89,7 @@ classdef AssemblyLivePlots < handle
             guard=onCleanup(@()obj.finish(initial));
             if isempty(obj.Experiment)
                 dest=fullfile(assemblyProjectRoot(),'outputs','live_demo',"preview_"+string(datetime('now','Format','yyyyMMdd_HHmmss_SSS')));
-                stem="P"+obj.Config.policy;
+                stem="racks"+join(string(obj.Config.capacity),"-");
             else
                 obj.Experiment.export();
                 dest=obj.Experiment.Folder;
@@ -200,7 +200,10 @@ classdef AssemblyLivePlots < handle
             obj.Lines=[];
             try
                 if i>=10
-                    obj.Note.Text='SAVED ANALYSIS  ·  Archived project runs and published Banks references. No simulations launched.';
+                    obj.Note.Text='SAVED ANALYSIS  ·  SimEvents FIFO and published Banks references. No simulations launched.';
+                    if i==13
+                        obj.Note.Text='SAVED ANALYSIS  ·  Audited FIFO model. Each point averages 10 replications of 15 shifts after a 2 h warm-up.';
+                    end
                     obj.Layout=assemblySavedChart(obj.Panel,i);
                 elseif i>=5 && i<=8
                     [obj.Layout,obj.Lines]=assemblyInputChart(obj.Panel,obj.Config,i,obj.Name);

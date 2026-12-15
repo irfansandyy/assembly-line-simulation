@@ -3,8 +3,8 @@ function analysis = runInputAnalysis(sampleCount, sampleSeed, options)
 arguments
     sampleCount (1,1) double {mustBeInteger,mustBeGreaterThan(sampleCount,1)} = 1000
     sampleSeed (1,1) double {mustBeInteger,mustBeBetween(sampleSeed,0,4294967295)} = 13520
-    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','input')
-    options.ImageFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration','input','figures')
+    options.DataFolder (1,1) string = fullfile(assemblyProjectRoot(),'results','audited','input')
+    options.ImageFolder (1,1) string = fullfile(assemblyProjectRoot(),'outputs','audited','input')
     options.Resolution (1,1) double {mustBeInteger,mustBePositive} = 150
     options.DrawFigures (1,1) logical = true
 end
@@ -57,7 +57,7 @@ notes = [
     ""
     "Printed pages 523 and 524 specify two hours of warm-up, five 24-hour observation days, and ten replications per configuration. The experiment totals 640 runs. The 64 configurations combine baseline or baseline plus one slot at each buffer before Stations 2 through 6, and one shared operator or two dedicated operators at Stations 4 and 5. Expected isolated availability for Stations 1 through 5 is 90 percent, calculated as mean time to failure divided by the sum of mean time to failure and mean time to repair."
     ""
-    "The agreed implementation starts the simultaneous 30-minute break four hours after each shift begins and initializes empty buffers before Stations 2 through 6 and one full batch of each part. The shared operator handles requests in arrival order, with Station 4 winning simultaneous ties, and finishes each request before taking the next one. The failure clock runs during loading, processing, unloading, and replenishment at Stations 1 through 3. At Stations 4 and 5 it runs during automatic processing."
+    "The agreed implementation starts the simultaneous 30-minute break four hours after each shift begins and initializes empty buffers before Stations 2 through 6 and one full batch of each part. The shared operator handles requests in arrival order, with Station 4 winning simultaneous ties, and finishes each request before taking the next one. The failure clock runs during loading, processing, unloading, and replenishment at Stations 1 through 3. At Stations 4 and 5 it runs during loading, processing and unloading."
     ""
     "## Samples and charts"
     ""

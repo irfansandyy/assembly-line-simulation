@@ -2,8 +2,8 @@ function verifyAssemblyViewer(options)
 %VERIFYASSEMBLYVIEWER Exercise the real sim3d.World, actors and UI callbacks.
 arguments
     options.NativeModel (1,1) string = "assembly_line"
-    options.BaselineTrace (1,1) string = fullfile(assemblyProjectRoot(),'results','experiments','baseline_trace.mat')
-    options.ImprovedTrace (1,1) string = ""
+    options.BaselineTrace (1,1) string = fullfile(assemblyProjectRoot(),'results','audited','screening','baseline_trace.mat')
+    options.ImprovedTrace (1,1) string = fullfile(assemblyProjectRoot(),'results','audited','confirmation','improvement_first_trace.mat')
     options.EvidenceFolder (1,1) string = ""
 end
 cfg = assemblyConfig(1,13519,1);
@@ -66,26 +66,30 @@ clear closeReplay
 
 if options.ImprovedTrace ~= ""
     improved = load(options.ImprovedTrace,'trace');
-    [~,event] = min(abs(improved.trace.time-3833.1759208176));
+    event=find(all(improved.trace.signals.values(:,3:5)==3,2),1);
+    assert(~isempty(event) && abs(improved.trace.time(event)-24933.054914462849)<1e-7);
     [world,panel,playback] = showAssembly3D(improved.trace,Speed=20,LivePlots=false);
     closeImproved = onCleanup(@() closePanel(panel,world));
     push(panel,'AssemblyPlay');
     % Use the stored double so rounding the printed locator cannot select the
-    % snapshot immediately before the sixth slot fills.
+    % snapshot immediately before the three racks fill.
     seekTo(findobj(panel,'Tag','AssemblyReplaySeek'),improved.trace.time(event),world);
-    position = world.Actors.Gizmo13.Translation;
+    % Actors follow occupied stations, the four source units, then FIFO slots.
+    actor=nnz(playback.Snapshot(22:27))+playback.Snapshot(2)+3;
+    assert(actor==11);
+    position = world.Actors.("Gizmo"+actor).Translation;
     occupancy = playback.Snapshot(3);
     capacity = playback.Snapshot(15);
     slotsPerRack = (numel(playback.Snapshot)-76)/6;
-    slotId = playback.Snapshot(76+slotsPerRack+6);
-    fprintf('Six-slot replay at %.17g s | S2 %d/%d | slot 6 ID %d | Gizmo13 [%s] m.\n', ...
+    slotId = playback.Snapshot(76+slotsPerRack+3);
+    fprintf('Improvement replay at %.17g s | S2 %d/%d | slot 3 ID %d | Gizmo11 [%s] m.\n', ...
         playback.Time,occupancy,capacity,slotId,num2str(position,12));
-    assert(occupancy==6 && capacity==6 && slotId==54 && ...
-        isequal(round(double(position),3),[-9.27 0.38 1.147]),'The S2 six-slot replay differs.');
+    assert(occupancy==3 && capacity==3 && slotId==325 && all(playback.Snapshot(3:5)==3) && ...
+        isequal(round(double(position),3),[-8.69 -0.22 0.837]),'The improvement replay differs.');
     if options.EvidenceFolder ~= ""
         if ~isfolder(options.EvidenceFolder), mkdir(options.EvidenceFolder); end
         writetable(table(playback.Time,occupancy,capacity,slotId,position(1),position(2),position(3), ...
-            'VariableNames',{'TimeSeconds','S2Occupancy','S2Capacity','S2Slot6Id','Xmetres','Ymetres','Zmetres'}), ...
+            'VariableNames',{'TimeSeconds','S2Occupancy','S2Capacity','S2Slot3Id','Xmetres','Ymetres','Zmetres'}), ...
             fullfile(options.EvidenceFolder,'viewer_s2_translation.csv'),'Delimiter',',');
         exportapp(panel,fullfile(options.EvidenceFolder,'viewer_s2_controls.png'));
     end

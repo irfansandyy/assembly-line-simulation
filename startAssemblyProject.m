@@ -4,8 +4,8 @@ folder=fileparts(mfilename('fullpath'));
 addpath(fullfile(folder,'src'),'-begin');
 existing=findall(groot,'Tag','AssemblyProjectLauncher');
 if ~isempty(existing), figure(existing(1)); return; end
-labels=strings(1,66);
-for i=1:66, [~,labels(i)]=assemblyScenario(i); end
+labels=strings(1,64);
+for i=1:64, [~,labels(i)]=assemblyScenario(i); end
 cfg=assemblyScenario(1);
 win=uifigure('Name','Gizmo | FP-PEMSIM','Position',[80 200 705 568], ...
     'Tag','AssemblyProjectLauncher','Visible','off');
@@ -13,7 +13,7 @@ theme(win,'light');
 g=uigridlayout(win,[11 1],'Padding',[20 14 20 14], ...
     'RowHeight',{36,34,32,23,32,72,39,36,36,36,'1x'},'RowSpacing',8,'Scrollable','on');
 uilabel(g,'Text','Gizmo    /    Assembly line','FontSize',23,'FontWeight','bold');
-scenario=uidropdown(g,'Items',labels,'ItemsData',1:66,'Tag','AssemblyScenario', ...
+scenario=uidropdown(g,'Items',labels,'ItemsData',1:64,'Tag','AssemblyScenario', ...
     'ValueChangedFcn',@loadScenario,'FontSize',14);
 r=row(3);
 mode=uidropdown(r,'Items',{'Quick Demo','Full Experiment','Custom'}, ...
@@ -34,7 +34,7 @@ start=button(r,'Start live 3D','DemoStart',@(~,~)launch(0));
 start.FontWeight='bold';
 r=row(2);
 button(r,'Replay baseline','ReplayBaseline',@(~,~)launch(1));
-button(r,'Replay S2 · 6/6','ReplayImproved',@(~,~)launch(2));
+button(r,'Replay improvement','ReplayImproved',@(~,~)launch(2));
 r=row(3);
 button(r,'Input analysis','DemoInput',@(~,~)preview(5));
 button(r,'Output analysis','DemoOutput',@(~,~)preview(11));
@@ -90,9 +90,9 @@ win.Visible='on';
             base=assemblyScenario(scenario.Value,cfg);
             kind="Preset";
             if ~isequaln(base,cfg), kind="Customized"; end
-            summary.Text=sprintf(['%s  ·  P%d   |   S1–S6 %s   |   %d op   |   %s   |   Auto phases %s\n' ...
+            summary.Text=sprintf(['%s   |   S1–S6 %s   |   %d op   |   %s   |   Auto phases %s\n' ...
                 'Seed %d   ·   ID %d–%d   ·   %g×   ·   Shift %g h\nWarm-up %g s   +   Observation %g s   =   %g s'], ...
-                kind,cfg.policy,mat2str(cfg.capacity),cfg.operatorCount,cfg.dispatchPolicy,mat2str(cfg.autoFailurePhases), ...
+                kind,mat2str(cfg.capacity),cfg.operatorCount,cfg.dispatchPolicy,mat2str(cfg.autoFailurePhases), ...
                 cfg.seed,cfg.replication,cfg.replication+count.Value-1,speed.Value,cfg.shiftTime/3600,cfg.warmup,cfg.measurement,cfg.stopTime);
             note.Text='Settings apply to the next launch. Live metrics use every settled event.';
             win.UserData=cfg;
@@ -120,7 +120,7 @@ win.Visible='on';
         dest=fullfile(folder,'outputs','live_demo','presets');
         if ~isfolder(dest), mkdir(dest); end
         file=fullfile(dest,"preset_"+string(datetime('now','Format','yyyyMMdd_HHmmss_SSS'))+".mat");
-        data=struct('cfg',cfg,'slot',scenario.Value,'speed',speed.Value,'count',count.Value);
+        data=struct('version',2,'cfg',cfg,'slot',scenario.Value,'speed',speed.Value,'count',count.Value);
         save(file,'data','cfg');
         note.Text=file;
     end
@@ -131,6 +131,15 @@ win.Visible='on';
             s=load(fullfile(path,f),'data');
             c=validateAssemblyConfig(s.data.cfg);
             AssemblyExperiment.validateCount(s.data.count,c.replication);
+            if ~isfield(s.data,'version')
+                % Legacy menu positions differ. Preserve custom parameters.
+                if s.data.slot==2 && isequal(c.capacity,[4 6 2 2 1 2])
+                    c.capacity=[4 3 3 3 1 2]; c.policy=8;
+                end
+                if isequal(c.autoFailurePhases,2), c.autoFailurePhases=[1 2 3]; end
+                c=validateAssemblyConfig(c);
+                s.data.slot=assemblyScenarioSlot(c.policy);
+            end
             assemblyScenario(s.data.slot);
             validateattributes(s.data.speed,{'double'},{'scalar','positive','finite'});
             speed.Value=s.data.speed;
@@ -154,17 +163,14 @@ win.Visible='on';
                 showAssembly3D(cfg,Count=count.Value,Slot=scenario.Value,Speed=speed.Value, ...
                     ApplyNext=@apply,LivePlots=false);
             else
-                archive=fullfile(folder,'results');
-                migration=fullfile(folder,'outputs','simevents_migration');
+                archive=fullfile(folder,'results','audited');
                 if whichRun==1
-                    paths=[string(fullfile(migration,'experiments','baseline_trace.mat')), ...
-                        fullfile(archive,'experiments','baseline_trace.mat')];
+                    file=fullfile(archive,'screening','baseline_trace.mat');
                 else
-                    file='confirm_improved_first_trace.mat';
-                    paths=[string(fullfile(migration,'audit',file)),fullfile(archive,'gizmo_audit',file)];
+                    file=fullfile(archive,'confirmation','improvement_first_trace.mat');
                 end
-                assert(any(isfile(paths)),'Replay MAT unavailable.');
-                showAssembly3D(paths(find(isfile(paths),1)),Slot=whichRun,Speed=15, ...
+                assert(isfile(file),'Replay MAT unavailable.');
+                showAssembly3D(file,Slot=whichRun,Speed=15, ...
                     LivePlots=false,Fixture=whichRun==2,ApplyNext=@apply);
             end
             note.Text='Use Parameters in the viewer to prepare your next experiment.';

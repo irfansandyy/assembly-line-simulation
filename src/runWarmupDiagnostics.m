@@ -3,8 +3,7 @@ function data = runWarmupDiagnostics(replicationCount,config,destination,options
 arguments
     replicationCount (1,1) double {mustBeInteger,mustBePositive} = 20
     config (1,1) struct = assemblyConfig(1,470019)
-    destination (1,1) string = fullfile(assemblyProjectRoot(),'outputs','simevents_migration', ...
-        'diagnostics','warmup_diagnostics.mat')
+    destination (1,1) string = fullfile(assemblyProjectRoot(),'results','audited','welch','baseline.mat')
     options.RunModel (1,1) function_handle = @runAssemblyModel
 end
 referenceWarmupSeconds = config.warmup;

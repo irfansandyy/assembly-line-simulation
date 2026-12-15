@@ -50,7 +50,7 @@ Model menggunakan `VariableStepDiscrete` dan `StopTime = cfg.stopTime`. Pesan se
 
 | Tanggung jawab sebelumnya | Jalur SimEvents dan Stateflow |
 | --- | --- |
-| `initialize` | Pemicu satu kali pada t = 0 mengaktifkan chart dan menyemai rak hilir dari urutan S6 ke S2. Aksi chart menetapkan fase, stok part, dan stream per stasiun. |
+| `initialize` | Pemicu satu kali pada t = 0 mengaktifkan chart dan memeriksa rak hilir yang masih kosong dari S6 ke S2. Aksi chart menetapkan fase, stok part, dan stream per stasiun. |
 | `step` dan `schedule` | Transisi `after(Delay,sec)` dijadwalkan oleh SimEvents. Aksi chart menghitung tenggat berikutnya dan memajukan jam kerja, kerusakan, dan perbaikan sampai waktu kejadian. |
 | `finishWork` | Aksi chart mengakhiri fase muat, proses, bongkar, atau pasok dan mempertahankan sisa durasi saat ada interupsi. |
 | `settle` dan `startLoading` | Chart menentukan izin pemindahan, izin pemuatan, dan penugasan operator sampai keadaan pada waktu yang sama stabil. Entity Server dan Entity Queue menjalankan pergerakan dan penyimpanan produk. |
@@ -79,7 +79,7 @@ Model menggunakan `VariableStepDiscrete` dan `StopTime = cfg.stopTime`. Pesan se
 | Eksperimen utama | Warm-up 7.200 detik, observasi 432.000 detik (5 hari, 15 shift), total 439.200 detik (122 jam), 10 replikasi untuk masing-masing dari 64 konfigurasi. |
 | ID konfigurasi dan acak | Bit 1–5 pada `policy-1` menambah satu slot rak S2–S6. Bit 6 menambah operator otomatis kedua. `RandStream` bertipe `mrg32k3a`, 18 stream proses/TTF/TTR, seed 13519, dan substream menurut `replication` untuk *common random numbers*. |
 
-Aturan implementasi yang perlu dicatat saat mereplikasi Banks mencakup waktu mulai istirahat dalam shift, kondisi awal, dan urutan permintaan operator. Permintaan bagi operator otomatis diurutkan menurut waktu tiba, dengan S4 lebih dahulu saat seri. Tugas operator berhenti selama istirahat dan melanjutkan sisa waktu sesudahnya. Mesin otomatis yang sedang memproses terus bekerja selama istirahat. Jam kegagalan manual baseline bertambah saat pemuatan, proses, pembongkaran, dan pengisian part. Jam kegagalan otomatis bertambah saat proses mesin. Setelah perbaikan, Gizmo dan sisa fase yang sama dilanjutkan. Periksa definisi *down* dan *waiting for operator* ketika membandingkan status dengan Tabel 6.
+Aturan implementasi yang perlu dicatat saat mereplikasi Banks mencakup waktu mulai istirahat dalam shift, kondisi awal, dan urutan permintaan operator. Permintaan bagi operator otomatis diurutkan menurut waktu tiba, dengan S4 lebih dahulu saat seri. Tugas operator berhenti selama istirahat dan melanjutkan sisa waktu sesudahnya. Mesin otomatis yang sedang memproses terus bekerja selama istirahat. Jam kegagalan manual baseline bertambah saat pemuatan, proses, pembongkaran, dan pengisian part. Jam kegagalan otomatis bertambah saat pemuatan, proses mesin, dan pembongkaran. Setelah perbaikan, Gizmo dan sisa fase yang sama dilanjutkan. Periksa definisi *down* dan *waiting for operator* ketika membandingkan status dengan Tabel 6.
 
 ## Kontrak jejak
 
@@ -113,28 +113,11 @@ Kode status `1:9` adalah proses, terhalang, menunggu Gizmo, perbaikan, menunggu 
 - Input distribusi berasal dari parameter yang ditentukan buku. Histogram `runInputAnalysis` berisi sampel sintetis (seed 13520 dan 1.000 draw per kombinasi input stokastik secara default). Validasi distribusi terhadap lini riil memerlukan observasi lapangan.
 - `runOutputAnalysis` mengharapkan kesepuluh ID replikasi untuk tiap konfigurasi 1–64 dan diagnostik Welch. Pemetaan faktor konfigurasi juga dipakai saat merangkum Tabel 7. Jika meneliti kapasitas di luar preset atau memodifikasi aturan, catat konfigurasi dan perubahan faktor yang sebenarnya. Statistik baru memerlukan run ulang yang cocok dengan rancangan tersebut.
 
-## Artefak dan keluaran pembanding
+## Artefak hasil
 
-| Lokasi | Isi dan penghasil |
-| --- | --- |
-| `results/experiments/` | Arsip pembanding 640 replikasi serta jejak preset 1, seed 13519, substream 1. Launcher dapat memakai jejak ini untuk putar ulang. |
-| `results/diagnostics/warmup_diagnostics.mat` | `runWarmupDiagnostics` menyimpan hitungan selesai dan rata-rata WIP berbobot waktu per menit selama satu shift. Default 20 replikasi dan seed terpisah 470019. |
-| `results/analysis/input/` dan `img/input/` | `runInputAnalysis` menyimpan parameter, part, sampel sintetis, ringkasan diagnostik, catatan sumber, serta histogram proses, TTF, dan TTR. |
-| `results/analysis/output/` dan `img/output/` | `runOutputAnalysis` menyimpan baseline, status stasiun, selisih berpasangan, dan keluaran Welch. Plot mencakup baseline, status stasiun, pasangan konfigurasi, dan warm-up. |
-| `img/assembly_3d_preview.png` | Pratinjau lini 3D yang tersimpan. |
-| `results/verification/` dan `results/archive/` | Log verifikasi lama dan ZIP generasi sebelumnya. Perintah aktif memakai berkas root, `src/`, dan data saat ini. |
-| `outputs/simevents_migration/` | Bukti migrasi, replikasi baru, diagnostik, PNG asli, dan artefak laporan. Verifikasi historis menulis ke `historical/`. Perintah normal `runExperiments` menulis ke `experiments/`. |
+Data aktif di `results/audited/` dipisahkan menjadi input, welch, screening, confirmation dan analysis. Gambar tersedia di `outputs/audited/`. Hasil lain di luar jalur ini merupakan arsip atau sesi demo. Lihat [angka, batas validasi dan perintah reproduksi](analysis.md).
 
-Throughput eksperimen adalah jumlah selesai sesudah warm-up dibagi 15 shift. Persentase status memakai 120 jam waktu observasi per stasiun. Interval t 95% dihitung dari 10 ringkasan replikasi. Untuk alternatif, interval 95% dihitung dari 10 selisih pada nomor replikasi yang sama. Analisis Welch menggunakan jendela 11, 31, dan 61 menit untuk throughput dan WIP. Ketiga jendela pada data tersimpan berada dalam toleransi diagnostik 5% pada menit 120 terhadap referensi praistirahat. [Analisis proyek](analysis.md).
-
-| Pembanding | Hasil |
-| --- | --- |
-| Banks untuk baseline | 365,7 Gizmo per shift, interval 95% 364,5–366,8. |
-| Baseline Simulink tersimpan | 387,03 Gizmo per shift, interval 95% 385,33–388,72. Selisih dari buku +21,33 Gizmo per shift. [Ringkasan baseline](../results/analysis/output/baseline_throughput.csv). |
-| Kandidat Banks, Tabel 7 baris 5 | Dua operator otomatis, rak S2–S6 `[3 3 2 2 2]`. Rata-rata kenaikan 29,7 Gizmo per shift, interval berpasangan 28,1–31,3. |
-| Kandidat yang sama di Simulink (konfigurasi 44) | 398,36 Gizmo per shift. Rata-rata kenaikan +11,33 dari baseline Simulink, interval berpasangan 11,00–11,66. [Ringkasan konfigurasi](../results/analysis/output/paired_configurations.csv). |
-
-Penyetaraan hasil dengan buku masih terbuka. Pada data baseline tersimpan, S4 menunggu operator 5,66% (buku 13,1–14,4%) dan S3 terhalang 2,00% (buku 9,9–10,4%). Disiplin operator, fase jam kegagalan, dan aturan setelah perbaikan perlu diuji sebelum mengatribusikan penyebab selisih. Gunakan versi model, konfigurasi, seed, horizon, dan hasil verifikasi yang dapat ditelusuri saat melaporkan usaha replikasi persis. [Ringkasan status baseline](../results/analysis/output/baseline_station_status.csv).
+Slot launcher 01 memuat baseline dan 02 memuat improvement. Konfigurasi internal 8 memiliki kapasitas [4 3 3 3 1 2]. S4 dan S5 tetap berbagi satu operator.
 
 ## Bahan laporan dan PowerPoint
 

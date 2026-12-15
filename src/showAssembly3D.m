@@ -63,7 +63,8 @@ busy=false;
 scrubbing=false;
 try
     if options.Fixture
-        [~,idx]=min(abs(trace.time-3833.1759208176));
+        idx=find(all(trace.signals.values(:,3:5)==cfg.capacity(2:4),2),1);
+        if isempty(idx), idx=1; end
         playback.seek(trace.time(idx));
     end
     world=sim3d.World(Name='Gizmo Assembly Line',Output=@drawFrame,Release=@releaseViewer);

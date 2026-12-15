@@ -29,7 +29,7 @@ classdef AssemblyExperiment < handle
                 obj.Name=extractBefore(label,"   |");
                 if ~isequaln(original,obj.Config), obj.Name=obj.Name+" (custom)"; end
             else
-                obj.Name="P"+cfg.policy+" · S2 "+cfg.capacity(2)+" slot";
+                obj.Name="S1–S6 "+mat2str(cfg.capacity)+" · "+cfg.operatorCount+" op";
             end
             obj.newFolder();
             if isempty(trace)
@@ -46,7 +46,7 @@ classdef AssemblyExperiment < handle
         end
 
         function name=stem(obj)
-            name="slot"+obj.Slot+"_P"+obj.Config.policy+"_S2x"+obj.Config.capacity(2)+ ...
+            name="slot"+obj.Slot+"_racks"+join(string(obj.Config.capacity),"-")+"_op"+obj.Config.operatorCount+ ...
                 "_r"+obj.Config.replication+"-"+(obj.Config.replication+obj.Count-1);
         end
 

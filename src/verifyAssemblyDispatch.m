@@ -44,14 +44,14 @@ assert(isequal(autoStatus(pausedLoad,93),[7 5]) && ...
 checkBreakAndOperator(pausedLoad,resume);
 fprintf('PASS interrupted S4 load resumes at 93 s and releases the operator at 100 s.\n');
 
-% Force the first S5 failure 30 s into its process (near t=50, during lunch).
+% Force the first S5 failure after loading and 30 s of processing (near t=50, during lunch).
 repair = cfg;
 repair.initialBuffer(3) = 1;
 repair.breakOffset = 35;
 repair.breakLength = 50;
 streams = RandStream.create('mrg32k3a','NumStreams',18,'Seed',repair.seed,'CellOutput',true);
 streams{11}.Substream = repair.replication;
-repair.meanFailure(5) = -30/log(rand(streams{11}));
+repair.meanFailure(5) = -40/log(rand(streams{11}));
 repair.meanRepair(5) = 20;
 repair.repairSpread(5) = 0;
 repairFifo = runModel(repair);

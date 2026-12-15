@@ -2,10 +2,10 @@ function results = runOutputAnalysis(projectRoot,options)
 % Summarize the 640 recorded experiment runs and check initialization bias.
 arguments
     projectRoot (1,1) string = string(assemblyProjectRoot())
-    options.ReplicationFolder (1,1) string = fullfile(projectRoot,'outputs','simevents_migration','experiments','replications')
-    options.DiagnosticFile (1,1) string = fullfile(projectRoot,'outputs','simevents_migration','diagnostics','warmup_diagnostics.mat')
-    options.ResultsFolder (1,1) string = fullfile(projectRoot,'outputs','simevents_migration','analysis_output')
-    options.ImageFolder (1,1) string = fullfile(projectRoot,'outputs','simevents_migration','analysis_output','figures')
+    options.ReplicationFolder (1,1) string = fullfile(projectRoot,'results','audited','screening','replications')
+    options.DiagnosticFile (1,1) string = fullfile(projectRoot,'results','audited','welch','baseline.mat')
+    options.ResultsFolder (1,1) string = fullfile(projectRoot,'results','audited','analysis')
+    options.ImageFolder (1,1) string = fullfile(projectRoot,'outputs','audited','output')
     options.Resolution (1,1) double {mustBeInteger,mustBePositive} = 150
 end
 
@@ -19,8 +19,11 @@ if ~isfolder(imageFolder)
 end
 
 statusNames = ["Busy","Blocked","Starved","Repair","WaitingForOperator","Break"];
-[throughput, stationPercent] = readRuns(options.ReplicationFolder,statusNames);
-baseline = throughput(:,1);
+[throughput, stationPercent, runs] = readRuns(options.ReplicationFolder,statusNames);
+confirmation = assemblySavedAnalysis(projectRoot);
+baseline = confirmation.Values(:,1);
+status = reshape(confirmation.Runs{1}{:,reshape("S"+(1:6)'+"_"+statusNames,1,[])},10,6,6);
+writeTable(runs,resultsFolder,'throughput_64.csv');
 sampleCount = numel(baseline);
 degreesOfFreedom = sampleCount - 1;
 critical = sqrt(degreesOfFreedom * (1 / betaincinv(0.05,degreesOfFreedom/2,0.5) - 1));
@@ -33,9 +36,18 @@ results.baseline = array2table([sampleCount,baselineCI,std(baseline), ...
     'VariableNames',{'Replications','Mean','Lower95','Upper95', ...
     'StandardDeviation','BookMean','BookLower95','BookUpper95', ...
     'Target','DifferenceFromBookMean','DifferenceFromTarget'});
-results.baselineStation = summarizeBaselineStation(stationPercent,statusNames,critical);
+results.baselineStation = summarizeBaselineStation(status,statusNames,critical);
 [results.paired,results.pairedStation] = summarizePairs( ...
     throughput,stationPercent,statusNames,critical);
+results.paired.ThroughputSD=std(throughput)';
+results.paired.ThroughputHalfWidth=results.paired.ThroughputUpper95-results.paired.MeanThroughput;
+results.paired.AdditionalSlots=results.paired.TotalBuffer2To6-9;
+wip=reshape(runs.MeanWip,10,64);
+results.paired.MeanWip=mean(wip)';
+results.paired.WipHalfWidth=critical*std(wip)'/sqrt(10);
+results.paired.WipLower95=results.paired.MeanWip-results.paired.WipHalfWidth;
+results.paired.WipUpper95=results.paired.MeanWip+results.paired.WipHalfWidth;
+results.pairedStation.MeanPercent=reshape(permute(mean(stationPercent,1),[3 2 4 1]),[],1);
 [results.welchCurves,results.welchSensitivity] = analyzeWelchWarmup( ...
     options.DiagnosticFile,fullfile(imageFolder,'welch_warmup.png'),options.Resolution);
 
@@ -49,10 +61,14 @@ writeTable(results.welchSensitivity,resultsFolder,'welch_sensitivity.csv');
 plotBaseline(baseline,baselineCI,bookBaseline,target, ...
     fullfile(imageFolder,'baseline_throughput.png'),options.Resolution);
 plotStationStatus(results.baselineStation,fullfile(imageFolder,'baseline_station_status.png'),options.Resolution);
-plotPairedResults(results.paired,fullfile(imageFolder,'paired_configurations.png'),options.Resolution);
+fig=newFigure(1200,580);
+layout=showAnalysisPlots("output",fig,4);
+exportgraphics(layout,fullfile(imageFolder,'throughput_64.png'),'Resolution',options.Resolution);
+delete(fig);
 end
 
-function [throughput, stationPercent] = readRuns(folder,statusNames)
+function [throughput, stationPercent, runs] = readRuns(folder,statusNames)
+runs=table();
 replicationIds = (1:10)';
 throughput = zeros(10,64);
 stationPercent = zeros(10,6,6,64);
@@ -62,6 +78,12 @@ for configuration = 1:64
     run = sortrows(readtable(file,'Delimiter',',','VariableNamingRule','preserve'),'Replication');
     assert(isequal(run.Replication,replicationIds) && all(run.Configuration == configuration), ...
         'Gizmo:InvalidReplications','Replication or configuration IDs do not match. %s',file);
+    cfg=assemblyConfig(configuration);
+    assert(all(run.Seed==cfg.seed & run.AutoOperators==cfg.operatorCount & run.ConservationError==0 & ...
+        run.ObservationSeconds==cfg.measurement & run.WarmupSeconds==cfg.warmup & ...
+        abs(run.MeasuredCompleted/15-run.GizmosPerShift)<1e-9));
+    assert(all(run{:,"Buffer"+(2:6)}==cfg.capacity(2:6),'all'));
+    runs=[runs;run]; %#ok<AGROW>
     throughput(:,configuration) = run.GizmosPerShift;
     for station = 1:6
         columns = "S" + station + "_" + statusNames;
@@ -242,52 +264,6 @@ right.YDir = 'reverse';
 ylim(right,[0.5 height(data)+0.5]);
 xlim(right,[0 16]);
 xlabel(right,'Share of observed time (%)');
-legend(right,[modelLine bookLine],{'SimEvents','Banks'},'Location','southoutside', ...
-    'Orientation','horizontal');
-styleAxes(right);
-exportgraphics(fig,path,'Resolution',resolution,'Padding',12);
-end
-
-function plotPairedResults(summary,path,resolution)
-fig = newFigure(1200,480);
-cleanup = onCleanup(@() delete(fig));
-layout = tiledlayout(fig,1,2,'Padding','compact','TileSpacing','compact');
-left = nexttile(layout);
-hold(left,'on');
-colors = ["#176C77","#A65D18"];
-byOperators = gobjects(1,2);
-for operatorCount = 1:2
-    subset = summary(summary.AutoOperators == operatorCount,:);
-    y = subset.MeanPairedDifference;
-    byOperators(operatorCount) = errorbar(left,subset.Configuration,y, ...
-        y-subset.PairedLower95,subset.PairedUpper95-y,'o','Color',colors(operatorCount), ...
-        'MarkerFaceColor',colors(operatorCount),'MarkerSize',3,'CapSize',2, ...
-        'LineStyle','none');
-end
-yline(left,0,':','Color',[0.35 0.4 0.44]);
-xlim(left,[0 65]);
-xticks(left,[1 16 32 48 64]);
-xlabel(left,'Configuration ID');
-ylabel(left,'Difference from baseline (Gizmos per shift)');
-title(layout,'Paired production gains for 64 configurations and the twelve cases in Banks Table 7', ...
-    'FontName','Times New Roman','FontWeight','bold');
-legend(left,byOperators,{'One operator','Two operators'},'Location','southeast');
-styleAxes(left);
-
-right = nexttile(layout);
-hold(right,'on');
-bookRows = sortrows(summary(~isnan(summary.BookTable7Row),:),'BookTable7Row');
-y = bookRows.BookTable7Row;
-modelLine = drawIntervals(right,y-0.13,bookRows.MeanPairedDifference, ...
-    bookRows.PairedLower95,bookRows.PairedUpper95,'#176C77');
-bookLine = drawIntervals(right,y+0.13,bookRows.BookMeanPairedDifference, ...
-    bookRows.BookPairedLower95,bookRows.BookPairedUpper95,'#A65D18');
-yticks(right,y);
-right.YDir = 'reverse';
-ylim(right,[0.5 max(y)+0.5]);
-xlim(right,[0 35]);
-xlabel(right,'Difference from baseline (Gizmos per shift)');
-ylabel(right,'Table 7 row');
 legend(right,[modelLine bookLine],{'SimEvents','Banks'},'Location','southoutside', ...
     'Orientation','horizontal');
 styleAxes(right);

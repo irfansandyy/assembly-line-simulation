@@ -7,13 +7,9 @@ arguments
 end
 
 root = assemblyProjectRoot();
-analysisFolder = fullfile(root,'results','analysis');
-migration = fullfile(root,'outputs','simevents_migration');
-imageFolder = fullfile(migration,'interactive',group);
-inputFolder = fullfile(migration,'input');
-if ~all(isfile(fullfile(inputFolder,["distributionParameters.csv","syntheticInputSamples.csv","systemParameters.csv"])))
-    inputFolder = fullfile(analysisFolder,'input');
-end
+analysisFolder = fullfile(root,'results','audited');
+imageFolder = fullfile(root,'outputs','audited','interactive',group);
+inputFolder = fullfile(analysisFolder,'input');
 if group == "input"
     dashboardTitle = "Input analysis";
     labels = ["Processing times","Times to failure","Repair times"];
@@ -27,33 +23,23 @@ if group == "input"
 else
     dashboardTitle = "Output analysis";
     labels = ["Welch warmup","Baseline throughput","Baseline station status", ...
-        "Paired configurations"];
+        "Throughput by configuration"];
     fileNames = ["welch_warmup","baseline_throughput","baseline_station_status", ...
-        "paired_configurations"];
+        "throughput_64"];
     sources = [ ...
-        "Independent Simulink diagnostics at one-minute intervals. Banks Figures 5 and 6, printed pages 435 and 436.", ...
-        "Independent baseline replications and 95% t intervals. Banks, printed page 523.", ...
+        "Independent SimEvents diagnostics at one-minute intervals. Banks Figures 5 and 6, printed pages 435 and 436.", ...
+        "Independent baseline confirmation (101–110) and 95% t intervals. Banks, printed page 523.", ...
         "Station shares use elapsed time. Active repair and the book's down category have different definitions.", ...
-        "Output is paired by replication ID using common random numbers. Banks, printed pages 524 and 525."];
-    outputFolder = fullfile(migration,'analysis_output');
-    baselineRuns = fullfile(migration,'experiments','replications','replication_01.csv');
-    if ~isfile(baselineRuns)
-        baselineRuns = fullfile(migration,'historical','replications','replication_01.csv');
-    end
-    required = ["welch_curves.csv","welch_sensitivity.csv","baseline_throughput.csv", ...
-        "baseline_station_status.csv","paired_configurations.csv"];
-    if ~all(isfile(fullfile(outputFolder,required))) || ~isfile(baselineRuns)
-        dashboardTitle = "Output analysis (archive)";
-        outputFolder = fullfile(analysisFolder,'output');
-        baselineRuns = fullfile(root,'results','experiments','replications','replication_01.csv');
-    end
+        "Audited FIFO model. Each point averages 10 replications of 15 shifts after a 2 h warm-up."];
+    outputFolder = fullfile(analysisFolder,'analysis');
+    baselineRuns = fullfile(analysisFolder,'confirmation','baseline.csv');
     data.welch = readSource(fullfile(outputFolder,'welch_curves.csv'));
     data.sensitivity = readSource(fullfile(outputFolder,'welch_sensitivity.csv'));
     data.schedule = readSource(fullfile(inputFolder,'systemParameters.csv'));
     data.baseline = readSource(fullfile(outputFolder,'baseline_throughput.csv'));
     data.baselineRuns = readSource(baselineRuns);
     data.stations = readSource(fullfile(outputFolder,'baseline_station_status.csv'));
-    data.paired = readSource(fullfile(outputFolder,'paired_configurations.csv'));
+    data.sweep = fullfile(outputFolder,'throughput_64.csv');
 end
 
 activeLayout=[];
@@ -123,7 +109,7 @@ fig.Visible = 'on';
                 case 3
                     activeLayout = plotStationStatus(plotPanel,data.stations);
                 case 4
-                    activeLayout = plotPairedComparisons(plotPanel,data.paired);
+                    activeLayout = plotConfigurationThroughput(plotPanel,readSource(data.sweep));
             end
         end
         if isempty(parent), sourceLabel.Text = sources(control.Value); end
@@ -274,7 +260,7 @@ drawIntervals(right,1,summary.BookMean,summary.BookLower95,summary.BookUpper95,'
 xline(right,summary.Target,':',sprintf('Target %g',summary.Target),'Color','#A65D18', ...
     'LabelHorizontalAlignment','left');
 yticks(right,[1 2]);
-yticklabels(right,{'Banks, p. 523','Simulink'});
+yticklabels(right,{'Banks, p. 523','SimEvents'});
 ylim(right,[0.5 2.5]);
 xlim(right,[min([summary.BookLower95; summary.Lower95])-4, ...
     max([summary.BookUpper95; summary.Upper95; summary.Target])+4]);
@@ -329,56 +315,42 @@ ylim(right,[.5 height(data)+.5]);
 xlim(right,[0 ceil(max([data.Upper95;data.BookUpper95])/2)*2]);
 title(right,'Selected metrics from Table 6');
 xlabel(right,'Share of observed time (%)');
-key = styleLegend(right,[model book],["Simulink","Banks"]);
+key = styleLegend(right,[model book],["SimEvents","Banks"]);
 key.Location = 'southoutside';
 end
 
-function layout = plotPairedComparisons(parent,summary)
-layout = makeLayout(parent,1,2,'Paired differences from baseline');
-left = makeAxes(layout);
+function layout = plotConfigurationThroughput(parent,runs)
+% Each configuration has its own absolute Student t interval.
+ids = (1:64)';
+assert(isequal(unique(runs.Configuration),ids),'Expected all 64 configurations.');
+ci = zeros(64,4);
+for id = 1:64
+    r = runs(runs.Configuration==id,:);
+    assert(isequal(sort(r.Replication),(1:10)') && all(r.AutoOperators==1+(id>32)), ...
+        'Invalid replication set for configuration %d.',id);
+    ci(id,:) = assemblyInterval(r.GizmosPerShift);
+end
+layout = makeLayout(parent,1,1,'Throughput per shift');
+subtitle(layout,'64 configurations   /   Mean and 95% confidence interval','FontSize',12);
+ax = makeAxes(layout);
 colors = ["#176C77","#A65D18"];
 operators = gobjects(1,2);
 for count = 1:2
-    data = summary(summary.AutoOperators == count,:);
-    center = data.MeanPairedDifference;
-    operators(count) = errorbar(left,data.Configuration,center,center-data.PairedLower95, ...
-        data.PairedUpper95-center,'o','Color',colors(count),'MarkerFaceColor',colors(count), ...
-        'LineStyle','none','MarkerSize',4,'CapSize',3);
+    x = ids(1+(ids>32)==count);
+    operators(count) = errorbar(ax,x,ci(x,1),ci(x,4),'o','Color',colors(count), ...
+        'MarkerFaceColor',colors(count),'LineStyle','none','MarkerSize',4,'CapSize',5);
     operators(count).DataTipTemplate.DataTipRows = [ ...
-        dataTipTextRow('Configuration',data.Configuration); ...
-        dataTipTextRow('Gizmos per shift',center,'%.2f'); ...
-        dataTipTextRow('Lower 95%',data.PairedLower95,'%.2f'); ...
-        dataTipTextRow('Upper 95%',data.PairedUpper95,'%.2f')];
+        dataTipTextRow('Configuration',x); ...
+        dataTipTextRow('Gizmos per shift',ci(x,1),'%.2f'); ...
+        dataTipTextRow('Lower 95%',ci(x,2),'%.2f'); ...
+        dataTipTextRow('Upper 95%',ci(x,3),'%.2f')];
 end
-yline(left,0,':','Color',[.35 .4 .44]);
-xlim(left,[0 max(summary.Configuration)+1]);
-xticks(left,[1 16 32 48 64]);
-title(left,'All 64 configurations');
-xlabel(left,'Configuration ID');
-ylabel(left,'Difference (Gizmos per shift)');
-key = styleLegend(left,operators,["One operator","Two operators"]);
-key.Location = 'southeast';
-
-right = makeAxes(layout);
-data = sortrows(summary(isfinite(summary.BookTable7Row),:),'BookTable7Row');
-y = data.BookTable7Row;
-model = drawIntervals(right,y-.12,data.MeanPairedDifference, ...
-    data.PairedLower95,data.PairedUpper95,'#176C77',true);
-book = drawIntervals(right,y+.12,data.BookMeanPairedDifference, ...
-    data.BookPairedLower95,data.BookPairedUpper95,'#A65D18',true);
-for curve = [model book]
-    curve.DataTipTemplate.DataTipRows = [dataTipTextRow('Table 7 row',y); ...
-        dataTipTextRow('Configuration',data.Configuration); ...
-        dataTipTextRow('Gizmos per shift',curve.XData,'%.2f')];
-end
-yticks(right,y);
-right.YDir = 'reverse';
-ylim(right,[.5 max(y)+.5]);
-xlim(right,[0 ceil(max([data.PairedUpper95;data.BookPairedUpper95])/5)*5]);
-title(right,'Configurations reported in Table 7');
-xlabel(right,'Difference (Gizmos per shift)');
-ylabel(right,'Table 7 row');
-key = styleLegend(right,[model book],["Simulink","Banks"]);
+target = yline(ax,390,'--','Color',[.35 .4 .44],'LineWidth',1.4);
+xlim(ax,[0 65]);
+xticks(ax,[1 4:4:64]);
+xlabel(ax,'Configuration ID');
+ylabel(ax,'Throughput (Gizmos per 8-hour shift)');
+key = styleLegend(ax,[operators target],["One operator","Two operators","Target 390"]);
 key.Location = 'southoutside';
 end
 
